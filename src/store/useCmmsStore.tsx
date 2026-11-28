@@ -206,22 +206,30 @@ export function CmmsProvider({ children }: { children: React.ReactNode }) {
         }),
       });
 
-      if (res.ok) {
-        const data = (await res.json()) as { token: string; user: AuthenticatedUser };
-        setAuthToken(data.token);
-        setCurrentUser(data.user);
-        setState((prev) => ({
-          ...prev,
-          activeRole: payload.role,
-          hospitalName: cleanHospital,
-        }));
-        setActiveModule('dashboard');
-        return { ok: true };
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const data = (await res.json()) as { token?: string; user?: AuthenticatedUser };
+        if (data?.token && data?.user) {
+          setAuthToken(data.token);
+          setCurrentUser(data.user);
+          setState((prev) => ({
+            ...prev,
+            activeRole: payload.role,
+            hospitalName: cleanHospital,
+          }));
+          setActiveModule('dashboard');
+          return { ok: true };
+        }
       }
 
-      if (res.status !== 404) {
+      if (
+        (res.status === 400 || res.status === 401 || res.status === 403) &&
+        contentType.includes('application/json')
+      ) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        return { ok: false, error: errBody.error || 'Unable to sign in.' };
+        if (errBody.error) {
+          return { ok: false, error: errBody.error };
+        }
       }
     } catch {
       // Static edge hosting without API server: proceed with local workspace session

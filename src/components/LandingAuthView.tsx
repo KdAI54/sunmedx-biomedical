@@ -7,11 +7,11 @@ import {
   Cpu,
   Layers,
   ShieldCheck,
-  Stethoscope,
   Wrench,
 } from 'lucide-react';
 import { useCmms } from '../store/useCmmsStore';
 import { AccessRole } from '../types/cmms';
+import { BrandLogo } from './BrandLogo';
 import { SegmentedTabs } from './SegmentedTabs';
 
 export const LandingAuthView: React.FC = () => {
@@ -57,9 +57,7 @@ export const LandingAuthView: React.FC = () => {
                 Back to Overview
               </button>
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#0B7CB8] flex items-center justify-center text-white shadow-sm">
-                  <Stethoscope className="w-4 h-4" />
-                </div>
+                <BrandLogo className="w-8 h-8" />
                 <span className="font-display font-bold text-base tracking-tight">SunMedX</span>
               </div>
             </div>
@@ -211,9 +209,7 @@ export const LandingAuthView: React.FC = () => {
       <header className="sticky top-0 z-40 h-16 bg-white/65 backdrop-blur-xl border-b border-white/80 shadow-[0_4px_24px_rgba(15,23,42,0.04)]">
         <div className="max-w-7xl mx-auto h-full px-6 lg:px-10 flex items-center justify-between gap-6">
           <div className="flex items-center gap-3 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-[#0B7CB8] flex items-center justify-center text-white">
-              <Stethoscope className="w-5 h-5" />
-            </div>
+            <BrandLogo className="w-9 h-9" />
             <div>
               <div className="font-display font-bold text-slate-900 text-base leading-tight">SunMedX</div>
               <div className="text-[11px] text-slate-500 leading-tight">Biomedical Services</div>
@@ -440,7 +436,7 @@ export const LandingAuthView: React.FC = () => {
       <footer className="bg-[#0F172A] text-slate-400 border-t border-slate-800">
         <div className="max-w-7xl mx-auto px-6 lg:px-10 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
           <div className="flex items-center gap-2.5 text-white font-display font-semibold">
-            <Stethoscope className="w-4 h-4 text-[#0B7CB8]" />
+            <BrandLogo className="w-6 h-6" />
             <span>SunMedX Biomedical Services</span>
           </div>
           <div className="text-slate-400">

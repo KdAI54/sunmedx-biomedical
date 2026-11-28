@@ -28,7 +28,6 @@ import {
   Settings,
   ShieldCheck,
   ShoppingCart,
-  Stethoscope,
   TrendingUp,
   UserCheck,
   Wallet,
@@ -39,6 +38,7 @@ import {
 import { SUNMEDX_MODULES } from '../data/seedData';
 import { getModuleLabel, useCmms } from '../store/useCmmsStore';
 import { AccessRole, ModuleId, NavGroup } from '../types/cmms';
+import { BrandLogo } from './BrandLogo';
 import { ComingSoonFeature } from './ComingSoonFlashModal';
 
 const GROUP_ORDER: NavGroup[] = [
@@ -118,10 +118,10 @@ export const Layout: React.FC<{
               setActiveModule('dashboard');
               setMobileMenuOpen(false);
             }}
-            className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#0B7CB8] text-white shrink-0 hover:bg-[#09699C] transition-colors"
+            className="flex items-center justify-center shrink-0 hover:opacity-90 transition-opacity cursor-pointer"
             title="SunMedX Biomedical Services"
           >
-            <Stethoscope className="w-5 h-5" />
+            <BrandLogo className="w-9 h-9" />
           </button>
           {!isCollapsed && (
             <div className="overflow-hidden text-left">

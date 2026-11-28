@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="sunmedxGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9" />
+      <stop offset="55%" stop-color="#0B7CB8" />
+      <stop offset="100%" stop-color="#075985" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#sunmedxGrad)" />
+  <rect x="3" y="3" width="58" height="58" rx="15" stroke="rgba(255,255,255,0.28)" stroke-width="2" />
+  <path
+    d="M26 15a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v11h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H38v11a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2V38H15a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h11V15Z"
+    fill="rgba(255,255,255,0.18)"
+  />
+  <path
+    d="M14 33h9l4.2-9.5L33 41l4.8-11 2.7 3H50"
+    stroke="#FFFFFF"
+    stroke-width="3.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="47.5" cy="16.5" r="4.5" fill="#FBBF24" />
+</svg>
