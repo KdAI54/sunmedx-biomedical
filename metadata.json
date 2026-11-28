@@ -1,0 +1,8 @@
+{
+  "name": "SunMedX — Biomedical Services ",
+  "description": "NABH HCO 5th/6th Edition compliant Biomedical Engineering CMMS for all hospital medical equipment: Asset Master, Equipment History Cards, PPM, NABL Calibration, Breakdown MTBF, Incident Reporting, and AMC/CMC Governance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
