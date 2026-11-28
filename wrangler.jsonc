@@ -1,14 +1,10 @@
 {
-  "name": "sunmedx-biomedical",
-  "main": "worker.ts",
-  "compatibility_date": "2026-11-27",
-  "observability": {
-    "enabled": true
+  // ...
+  "vars": {
+    "APP_NAME": "sunmedx-biomedical",
+    "APP_URL": "https://sunmedx-biomedical.krishnadigitalai.workers.dev/",
+    "BREVO_SENDER_EMAIL": "krishnadigitalai@gmail.com",
+    "BREVO_SENDER_NAME": "Krishna Digital AI\n"
   },
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  }
+  // ...
 }
