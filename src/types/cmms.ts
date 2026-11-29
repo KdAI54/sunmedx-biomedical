@@ -463,6 +463,44 @@ export interface BrevoEmailSettings {
   lastTestSentAt?: string;
 }
 
+export interface BrandConfiguration {
+  brandMode: 'provider' | 'whitelabel';
+  brandName: string;
+  brandSubtitle: string;
+  voice: string;
+  positioning: string;
+  audience: string;
+  accentColor: string;
+  customLogoDataUrl: string;
+  superAdminDisplayName: string;
+  supportEmail: string;
+  footerText: string;
+  showPoweredBySunMedX: boolean;
+  wizardCompleted: boolean;
+}
+
+export interface MarketingContact {
+  id: string;
+  name: string;
+  email: string;
+  interest: string;
+  organization: string;
+  subscribed: boolean;
+  createdAt: string;
+}
+
+export interface EmailCampaignRecord {
+  id: string;
+  title: string;
+  subject: string;
+  previewText: string;
+  body: string;
+  segment: string;
+  recipientCount: number;
+  sentAt: string;
+  status: 'Sent' | 'Partial' | 'Draft';
+}
+
 export interface CmmsState {
   hospitalName: string;
   activeRole: AccessRole;
@@ -491,4 +529,7 @@ export interface CmmsState {
   roleSettings: RolePermissionSetting[];
   manualAuditChecks: Record<string, boolean>;
   brevoConfig: BrevoEmailSettings;
+  brandConfig: BrandConfiguration;
+  marketingContacts: MarketingContact[];
+  emailCampaigns: EmailCampaignRecord[];
 }

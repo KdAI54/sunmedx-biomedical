@@ -523,6 +523,189 @@ async function startServer() {
     }
   });
 
+  app.post('/api/ai-email-draft', requireAuth, requireSuperAdmin, async (req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Secrets to draft campaigns with AI.',
+      });
+      return;
+    }
+
+    const campaignGoal = sanitizeText(req.body?.campaignGoal, 300);
+    const segment = sanitizeText(req.body?.segment, 80) || 'All Subscribers';
+    const brandName = sanitizeText(req.body?.brandBrief?.brandName, 80) || 'SunMedX';
+    const voice = sanitizeText(req.body?.brandBrief?.voice, 240) || 'Calm, precise, evidence-led. No hype, no exclamation marks.';
+    const positioning = sanitizeText(req.body?.brandBrief?.positioning, 400);
+    const audience = sanitizeText(req.body?.brandBrief?.audience, 300);
+
+    if (!campaignGoal) {
+      res.status(400).json({ error: 'Please describe the email campaign goal or announcement topic.' });
+      return;
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const prompt = [
+        `You are writing an email campaign on behalf of "${brandName}".`,
+        `Brand Voice: ${voice}`,
+        positioning ? `Brand Positioning: ${positioning}` : '',
+        audience ? `Primary Audience: ${audience}` : '',
+        `Target Segment: ${segment}`,
+        `Campaign Goal / Topic: ${campaignGoal}`,
+        'Write a crisp, high-trust email grounded strictly in the Brand Brief above. Keep paragraphs concise and actionable.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'Short internal campaign title.' },
+              subject: { type: Type.STRING, description: 'Clear email subject line matching brand voice.' },
+              previewText: { type: Type.STRING, description: 'Short inbox preview preheader under 110 characters.' },
+              body: { type: Type.STRING, description: 'Plain-text email body with clean paragraphs and sign-off.' },
+            },
+            required: ['title', 'subject', 'previewText', 'body'],
+          },
+        },
+      });
+
+      const text = response.text;
+      if (!text) {
+        res.status(502).json({ error: 'AI service returned an empty email draft.' });
+        return;
+      }
+
+      res.json(JSON.parse(text));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'AI email draft generation failed.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  app.post('/api/brevo/send-campaign', requireAuth, requireSuperAdmin, async (req, res) => {
+    const apiKey = process.env.BREVO_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'BREVO_API_KEY is not configured on the server. Add BREVO_API_KEY in Secrets before sending campaigns.',
+      });
+      return;
+    }
+
+    const brandName = sanitizeText(req.body?.brandName, 80) || 'SunMedX';
+    const senderEmail = sanitizeText(req.body?.senderEmail || process.env.BREVO_SENDER_EMAIL, 160).toLowerCase();
+    const senderName =
+      sanitizeText(req.body?.senderName || process.env.BREVO_SENDER_NAME, 120) || brandName;
+    const replyToEmail = sanitizeText(req.body?.replyToEmail, 160).toLowerCase();
+    const subject = sanitizeText(req.body?.subject, 200);
+    const previewText = sanitizeText(req.body?.previewText, 200);
+    const bodyText = sanitizeMultiline(req.body?.body, 6000);
+    const rawRecipients = Array.isArray(req.body?.recipients) ? req.body.recipients.slice(0, 50) : [];
+
+    if (!isValidEmail(senderEmail)) {
+      res.status(400).json({ error: 'Configure a valid verified Brevo sender email in Brevo Setup first.' });
+      return;
+    }
+    if (replyToEmail && !isValidEmail(replyToEmail)) {
+      res.status(400).json({ error: 'Reply-To email address is invalid.' });
+      return;
+    }
+    if (!subject || !bodyText) {
+      res.status(400).json({ error: 'Email subject and message body are required.' });
+      return;
+    }
+
+    const validRecipients = rawRecipients
+      .map((r: unknown) => {
+        const rec = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
+        return {
+          name: sanitizeText(rec.name, 80) || 'Subscriber',
+          email: sanitizeText(rec.email, 160).toLowerCase(),
+        };
+      })
+      .filter((r: { name: string; email: string }) => isValidEmail(r.email));
+
+    if (validRecipients.length === 0) {
+      res.status(400).json({ error: 'Select at least one subscribed contact with a valid email address.' });
+      return;
+    }
+
+    const htmlContent = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:600px;margin:0 auto;padding:28px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff;color:#0f172a;">
+        ${previewText ? `<div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(previewText)}</div>` : ''}
+        <div style="font-size:12px;font-weight:700;color:#0B7CB8;text-transform:uppercase;letter-spacing:0.06em;">${escapeHtml(brandName)}</div>
+        <h2 style="margin:10px 0 16px;font-size:20px;line-height:1.3;color:#0f172a;">${escapeHtml(subject)}</h2>
+        <div style="font-size:14px;line-height:1.7;color:#334155;white-space:pre-line;">${escapeHtml(bodyText)}</div>
+        <div style="margin-top:24px;padding-top:14px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;">
+          Sent by ${escapeHtml(senderName)} via Brevo
+        </div>
+      </div>
+    `;
+
+    let sentCount = 0;
+    let failedCount = 0;
+    const messageIds: string[] = [];
+    let lastError = '';
+
+    for (const recipient of validRecipients) {
+      try {
+        const brevoPayload: Record<string, unknown> = {
+          sender: { name: senderName, email: senderEmail },
+          to: [{ email: recipient.email, name: recipient.name }],
+          subject,
+          textContent: bodyText,
+          htmlContent,
+        };
+        if (replyToEmail) {
+          brevoPayload.replyTo = { email: replyToEmail };
+        }
+        const brevoRes = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: {
+            'api-key': apiKey,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(brevoPayload),
+        });
+        const data = (await brevoRes.json().catch(() => ({}))) as { messageId?: string; message?: string };
+        if (brevoRes.ok) {
+          sentCount += 1;
+          if (data.messageId) messageIds.push(data.messageId);
+        } else {
+          failedCount += 1;
+          lastError = data.message || 'Brevo delivery rejected.';
+        }
+      } catch (err: unknown) {
+        failedCount += 1;
+        lastError = err instanceof Error ? err.message : 'Network error during Brevo dispatch.';
+      }
+    }
+
+    if (sentCount === 0) {
+      res.status(400).json({ error: lastError || 'Failed to send campaign emails via Brevo.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      sentCount,
+      failedCount,
+      messageIds,
+      sentAt: new Date().toISOString(),
+    });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

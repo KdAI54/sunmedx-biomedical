@@ -10,9 +10,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useCmms } from '../store/useCmmsStore';
-import { AccessRole } from '../types/cmms';
 import { BrandLogo } from './BrandLogo';
-import { SegmentedTabs } from './SegmentedTabs';
 
 export const LandingAuthView: React.FC = () => {
   const { state, signIn } = useCmms();
@@ -21,7 +19,6 @@ export const LandingAuthView: React.FC = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [hospitalName, setHospitalName] = useState(state.hospitalName || 'SunMedX Biomedical Services');
-  const [role, setRole] = useState<AccessRole>(state.activeRole || 'super_admin');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -32,7 +29,7 @@ export const LandingAuthView: React.FC = () => {
     const res = await signIn({
       name,
       email,
-      role,
+      role: state.activeRole || 'super_admin',
       hospitalName,
     });
     setSubmitting(false);
@@ -40,6 +37,11 @@ export const LandingAuthView: React.FC = () => {
       setErrorMsg(res.error || 'Unable to sign in. Check your details and try again.');
     }
   };
+
+  const brand = state.brandConfig;
+  const brandName = brand?.brandName?.trim() || 'SunMedX';
+  const brandSubtitle = brand?.brandSubtitle?.trim() || 'Biomedical Services & Digital Solutions';
+  const isWhiteLabel = brand?.brandMode === 'whitelabel';
 
   if (view === 'signin') {
     return (
@@ -57,17 +59,22 @@ export const LandingAuthView: React.FC = () => {
                 Back to Overview
               </button>
               <div className="flex items-center gap-2.5">
-                <BrandLogo className="w-8 h-8" />
-                <span className="font-display font-bold text-base tracking-tight">SunMedX</span>
+                <BrandLogo
+                  className="w-8 h-8"
+                  logoUrl={brand?.customLogoDataUrl}
+                  brandName={brandName}
+                  accentColor={brand?.accentColor}
+                />
+                <span className="font-display font-bold text-base tracking-tight">{brandName}</span>
               </div>
             </div>
 
             <div className="mt-12 space-y-4">
               <p className="text-xs font-mono uppercase tracking-wider text-sky-400">
-                Clinical Engineering Workspace
+                {brandName} · {brandSubtitle}
               </p>
               <h1 className="font-display text-3xl lg:text-4xl font-bold leading-tight text-white">
-                Sign in to manage hospital biomedical assets.
+                Sign in to manage clinical equipment &amp; biomedical operations.
               </h1>
               <p className="text-sm text-slate-300 leading-relaxed max-w-md">
                 Access 27 integrated operational modules covering asset history cards, planned preventive maintenance, calibration certificates, safety verification, AI tools, and vendor governance.
@@ -89,8 +96,8 @@ export const LandingAuthView: React.FC = () => {
               <div className="text-slate-400 mt-0.5">CMMS Modules</div>
             </div>
             <div>
-              <div className="font-mono font-bold text-white text-base">4 Roles</div>
-              <div className="text-slate-400 mt-0.5">Access Governance</div>
+              <div className="font-mono font-bold text-white text-base">NABL</div>
+              <div className="text-slate-400 mt-0.5">Traceable Calibration</div>
             </div>
             <div>
               <div className="font-mono font-bold text-white text-base">AI Ready</div>
@@ -105,7 +112,7 @@ export const LandingAuthView: React.FC = () => {
             <div>
               <h2 className="font-display text-2xl font-bold text-slate-900">Workspace Sign In</h2>
               <p className="text-xs text-slate-500 mt-1">
-                Enter your staff credentials and select your operational role.
+                Enter your staff details to access the {brandName} workspace.
               </p>
             </div>
 
@@ -142,40 +149,16 @@ export const LandingAuthView: React.FC = () => {
 
               <div>
                 <label htmlFor="signin-hospital" className="block font-semibold text-slate-700 mb-1.5">
-                  Hospital / Facility Name
+                  Organization / Hospital Name
                 </label>
                 <input
                   id="signin-hospital"
                   type="text"
-                  placeholder="Hospital or Medical Center Name"
+                  placeholder="Organization, Hospital, or Medical Center"
                   value={hospitalName}
                   onChange={(e) => setHospitalName(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-[#0B7CB8]"
                 />
-              </div>
-
-              <div>
-                <div className="font-semibold text-slate-700 mb-2">Access Role</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {state.roleSettings.map((rs) => {
-                    const selected = role === rs.role;
-                    return (
-                      <button
-                        key={rs.role}
-                        type="button"
-                        onClick={() => setRole(rs.role)}
-                        className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
-                          selected
-                            ? 'border-[#0B7CB8] bg-sky-50/70 ring-1 ring-[#0B7CB8]'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
-                        }`}
-                      >
-                        <div className="font-semibold text-slate-900 text-xs">{rs.label}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">{rs.description}</div>
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
 
               {errorMsg && (
@@ -189,7 +172,7 @@ export const LandingAuthView: React.FC = () => {
                 disabled={submitting}
                 className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-semibold text-white bg-[#0B7CB8] hover:bg-[#09699C] disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
               >
-                {submitting ? 'Starting Session...' : 'Sign In to SunMedX'}
+                {submitting ? 'Starting Session...' : `Sign In to ${brandName}`}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -209,10 +192,15 @@ export const LandingAuthView: React.FC = () => {
       <header className="sticky top-0 z-40 h-16 bg-white/65 backdrop-blur-xl border-b border-white/80 shadow-[0_4px_24px_rgba(15,23,42,0.04)]">
         <div className="max-w-7xl mx-auto h-full px-6 lg:px-10 flex items-center justify-between gap-6">
           <div className="flex items-center gap-3 shrink-0">
-            <BrandLogo className="w-9 h-9" />
+            <BrandLogo
+              className="w-9 h-9"
+              logoUrl={brand?.customLogoDataUrl}
+              brandName={brandName}
+              accentColor={brand?.accentColor}
+            />
             <div>
-              <div className="font-display font-bold text-slate-900 text-base leading-tight">SunMedX</div>
-              <div className="text-[11px] text-slate-500 leading-tight">Biomedical Services</div>
+              <div className="font-display font-bold text-slate-900 text-base leading-tight">{brandName}</div>
+              <div className="text-[11px] text-slate-500 leading-tight">{brandSubtitle}</div>
             </div>
           </div>
 
@@ -251,13 +239,15 @@ export const LandingAuthView: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center">
           <div className="lg:col-span-6 space-y-6">
             <p className="font-mono text-xs font-semibold uppercase tracking-wider text-[#0B7CB8]">
-              Hospital Biomedical Engineering CMMS
+              {brandSubtitle}
             </p>
             <h1 className="font-display text-4xl sm:text-5xl font-bold text-slate-900 leading-[1.08] [text-wrap:balance]">
               Precision lifecycle control for every clinical device.
             </h1>
             <p className="text-base text-slate-600 leading-relaxed max-w-xl">
-              SunMedX unifies hospital asset registers, equipment history cards, preventive maintenance, traceable calibrations, breakdown MTBF analytics, and AI predictive diagnostics in one structured workspace.
+              {isWhiteLabel
+                ? `${brandName} delivers structured ${brandSubtitle.toLowerCase()}—unifying hospital asset registers, equipment history cards, preventive maintenance, traceable calibrations, breakdown MTBF analytics, and AI predictive diagnostics in one workspace.`
+                : `${brandName} is a service provider of biomedical services and digital solutions—unifying hospital asset registers, equipment history cards, preventive maintenance, traceable calibrations, breakdown MTBF analytics, and AI predictive diagnostics in one structured workspace.`}
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-2">
               <button
@@ -412,21 +402,8 @@ export const LandingAuthView: React.FC = () => {
                 className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#0B7CB8] hover:bg-[#09699C] rounded-lg transition-colors cursor-pointer"
               >
                 <Activity className="w-4 h-4" />
-                Sign In & Open Dashboard
+                Sign In &amp; Open Dashboard
               </button>
-              <SegmentedTabs
-                variant="underline"
-                value={role}
-                onChange={(r) => {
-                  setRole(r);
-                  setView('signin');
-                }}
-                options={[
-                  { id: 'super_admin' as AccessRole, label: 'Super Admin' },
-                  { id: 'bme_admin' as AccessRole, label: 'BME Admin' },
-                  { id: 'clinical_user' as AccessRole, label: 'Clinical User' },
-                ]}
-              />
             </div>
           </div>
         </div>
@@ -436,13 +413,19 @@ export const LandingAuthView: React.FC = () => {
       <footer className="bg-[#0F172A] text-slate-400 border-t border-slate-800">
         <div className="max-w-7xl mx-auto px-6 lg:px-10 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
           <div className="flex items-center gap-2.5 text-white font-display font-semibold">
-            <BrandLogo className="w-6 h-6" />
-            <span>SunMedX Biomedical Services</span>
+            <BrandLogo
+              className="w-6 h-6"
+              logoUrl={brand?.customLogoDataUrl}
+              brandName={brandName}
+              accentColor={brand?.accentColor}
+            />
+            <span>{brandName} · {brandSubtitle}</span>
           </div>
           <div className="text-slate-400">
-            24-Module Biomedical Engineering CMMS · Local Persistence & AI Diagnostics
+            27-Module Biomedical Engineering CMMS · Digital Solutions
+            {isWhiteLabel && brand?.showPoweredBySunMedX ? ' · Powered by SunMedX' : ''}
           </div>
-          <div>© 2026 SunMedX Pvt. Ltd.</div>
+          <div>{brand?.footerText || '© 2026 SunMedX Pvt. Ltd.'}</div>
         </div>
       </footer>
     </div>

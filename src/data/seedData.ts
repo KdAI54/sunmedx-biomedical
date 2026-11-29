@@ -155,4 +155,22 @@ export const INITIAL_CMMS_STATE: CmmsState = {
       weeklyChecklistDigest: false,
     },
   },
+  brandConfig: {
+    brandMode: 'provider',
+    brandName: 'SunMedX',
+    brandSubtitle: 'Biomedical Services & Digital Solutions',
+    voice: 'Calm, precise, evidence-led. No hype, no exclamation marks.',
+    positioning:
+      'Service provider of end-to-end hospital biomedical engineering services, NABL calibration, lifecycle maintenance, and digital CMMS solutions.',
+    audience: 'Hospitals, critical care networks, diagnostic centres, and biomedical operations teams.',
+    accentColor: '#0B7CB8',
+    customLogoDataUrl: '',
+    superAdminDisplayName: '',
+    supportEmail: '',
+    footerText: '© 2026 SunMedX Pvt. Ltd.',
+    showPoweredBySunMedX: true,
+    wizardCompleted: false,
+  },
+  marketingContacts: [],
+  emailCampaigns: [],
 };

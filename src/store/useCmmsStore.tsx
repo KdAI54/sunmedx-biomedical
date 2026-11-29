@@ -4,6 +4,7 @@ import {
   AccessRole,
   AmcVendorRecord,
   ApprovalItem,
+  BrandConfiguration,
   BreakdownLog,
   BrevoEmailSettings,
   BudgetEntry,
@@ -11,9 +12,11 @@ import {
   CmmsState,
   DailyChecklistEntry,
   DepartmentUnit,
+  EmailCampaignRecord,
   EquipmentAsset,
   EscalationRule,
   IncidentReport,
+  MarketingContact,
   ModuleId,
   NewPurchaseOrder,
   PmTask,
@@ -116,6 +119,11 @@ interface CmmsContextValue {
   addVendor: (vendor: Omit<VendorMaster, 'id'>) => void;
   toggleManualAuditCheck: (key: string) => void;
   updateBrevoConfig: (patch: Partial<BrevoEmailSettings>) => void;
+  updateBrandConfig: (patch: Partial<BrandConfiguration>) => void;
+  addMarketingContact: (contact: Omit<MarketingContact, 'id' | 'createdAt'>) => void;
+  removeMarketingContact: (id: string) => void;
+  toggleContactSubscribed: (id: string) => void;
+  addEmailCampaign: (campaign: Omit<EmailCampaignRecord, 'id'>) => void;
   // Computed metrics
   ppmCompletionRate: number;
   overdueCalibrationsCount: number;
@@ -170,6 +178,17 @@ export function CmmsProvider({ children }: { children: React.ReactNode }) {
                 ...(parsed.brevoConfig?.triggers || {}),
               },
             },
+            brandConfig: {
+              ...INITIAL_CMMS_STATE.brandConfig,
+              ...(parsed.brandConfig || {}),
+              brandMode: parsed.brandConfig?.brandMode === 'whitelabel' ? 'whitelabel' : 'provider',
+              showPoweredBySunMedX:
+                typeof parsed.brandConfig?.showPoweredBySunMedX === 'boolean'
+                  ? parsed.brandConfig.showPoweredBySunMedX
+                  : true,
+            },
+            marketingContacts: Array.isArray(parsed.marketingContacts) ? parsed.marketingContacts : [],
+            emailCampaigns: Array.isArray(parsed.emailCampaigns) ? parsed.emailCampaigns : [],
             roleSettings: mergedRoles,
           };
         }
@@ -262,6 +281,9 @@ export function CmmsProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage errors
     }
+    const brandName = state.brandConfig?.brandName?.trim() || 'SunMedX';
+    const subtitle = state.brandConfig?.brandSubtitle?.trim() || 'Biomedical Services';
+    document.title = `${brandName} — ${subtitle}`;
   }, [state]);
 
   const allowedModules = useMemo(() => {
@@ -719,6 +741,43 @@ export function CmmsProvider({ children }: { children: React.ReactNode }) {
             ...(patch.triggers || {}),
           },
         },
+      })),
+    updateBrandConfig: (patch) =>
+      setState((prev) => ({
+        ...prev,
+        brandConfig: {
+          ...prev.brandConfig,
+          ...patch,
+        },
+      })),
+    addMarketingContact: (contact) =>
+      setState((prev) => ({
+        ...prev,
+        marketingContacts: [
+          {
+            ...contact,
+            id: makeId('cnt'),
+            createdAt: new Date().toISOString().slice(0, 10),
+          },
+          ...prev.marketingContacts,
+        ],
+      })),
+    removeMarketingContact: (id) =>
+      setState((prev) => ({
+        ...prev,
+        marketingContacts: prev.marketingContacts.filter((c) => c.id !== id),
+      })),
+    toggleContactSubscribed: (id) =>
+      setState((prev) => ({
+        ...prev,
+        marketingContacts: prev.marketingContacts.map((c) =>
+          c.id === id ? { ...c, subscribed: !c.subscribed } : c
+        ),
+      })),
+    addEmailCampaign: (campaign) =>
+      setState((prev) => ({
+        ...prev,
+        emailCampaigns: [{ ...campaign, id: makeId('cmp') }, ...prev.emailCampaigns],
       })),
     ppmCompletionRate,
     overdueCalibrationsCount,

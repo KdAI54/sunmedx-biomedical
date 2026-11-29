@@ -119,16 +119,23 @@ export const Layout: React.FC<{
               setMobileMenuOpen(false);
             }}
             className="flex items-center justify-center shrink-0 hover:opacity-90 transition-opacity cursor-pointer"
-            title="SunMedX Biomedical Services"
+            title={`${state.brandConfig.brandName} ${state.brandConfig.brandSubtitle}`}
           >
-            <BrandLogo className="w-9 h-9" />
+            <BrandLogo
+              className="w-9 h-9"
+              logoUrl={state.brandConfig.customLogoDataUrl}
+              brandName={state.brandConfig.brandName}
+              accentColor={state.brandConfig.accentColor}
+            />
           </button>
           {!isCollapsed && (
             <div className="overflow-hidden text-left">
-              <div className="font-display font-bold text-white text-base leading-tight whitespace-nowrap">
-                SunMedX
+              <div className="font-display font-bold text-white text-base leading-tight truncate">
+                {state.brandConfig.brandName || 'SunMedX'}
               </div>
-              <div className="text-slate-400 text-xs truncate">Biomedical Services</div>
+              <div className="text-slate-400 text-xs truncate">
+                {state.brandConfig.brandSubtitle || 'Biomedical Services & Digital Solutions'}
+              </div>
             </div>
           )}
           {isMobile ? (
@@ -225,7 +232,12 @@ export const Layout: React.FC<{
               </button>
             )}
             {!isCollapsed && (
-              <div className="px-2 pt-0.5 text-xs text-slate-400 text-center">© 2026 SunMedX Pvt. Ltd.</div>
+              <div className="px-2 pt-0.5 text-xs text-slate-400 text-center space-y-0.5">
+                <div className="truncate">{state.brandConfig.footerText || '© 2026 SunMedX Pvt. Ltd.'}</div>
+                {state.brandConfig.brandMode === 'whitelabel' && state.brandConfig.showPoweredBySunMedX && (
+                  <div className="text-[10px] text-slate-500 truncate">Powered by SunMedX</div>
+                )}
+              </div>
             )}
           </div>
         )}
