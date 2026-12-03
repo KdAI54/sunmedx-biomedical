@@ -16,7 +16,6 @@ export type ModuleId =
   | 'approvals'
   | 'escalation'
   | 'predictive'
-  | 'agentlog'
   | 'roi'
   | 'reports'
   | 'records'
@@ -24,7 +23,6 @@ export type ModuleId =
   | 'compliance'
   | 'training'
   | 'stafftraining'
-  | 'servicebot'
   | 'help'
   | 'master'
   | 'settings';
@@ -46,8 +44,6 @@ export interface NavModuleDef {
   id: ModuleId;
   label: string;
   group: NavGroup;
-  isNew?: boolean;
-  comingSoon?: boolean;
 }
 
 export type EquipmentStatus = 'Active' | 'Under Repair' | 'Condemned' | 'Idle';
@@ -142,6 +138,13 @@ export interface BreakdownLog {
   status: 'Open' | 'In Progress' | 'Resolved';
   criticality: 'Critical' | 'High' | 'Medium' | 'Low';
   escalationLevel: number;
+  fiveWhys?: string[];
+  effectivenessVerificationDate?: string;
+  effectivenessStatus?: 'Scheduled' | 'Verified Effective' | 'Reopened';
+  serverClosed?: boolean;
+  auditHash?: string;
+  attachmentKey?: string;
+  attachmentName?: string;
 }
 
 export interface PmChecklistItem {
@@ -501,6 +504,105 @@ export interface EmailCampaignRecord {
   status: 'Sent' | 'Partial' | 'Draft';
 }
 
+export interface AuditTrailEntry {
+  id: string;
+  seq: number;
+  timestamp: string;
+  actorName: string;
+  actorEmail: string;
+  actorRole: string;
+  actionType: string;
+  entityRef: string;
+  summary: string;
+  prevHash: string;
+  entryHash: string;
+}
+
+export interface IoTTelemetryRiskBreakdown {
+  vibScore: number;
+  thermalPressureScore: number;
+  wearScore: number;
+  faultScore: number;
+  calScore: number;
+}
+
+export interface IoTTelemetryReading {
+  id: string;
+  equipmentId: string;
+  assetTag: string;
+  vibrationRms: number;
+  tempCelsius: number;
+  pressureDrift?: number;
+  calStatus?: CalibrationStatus;
+  operatingHours: number;
+  riskScore: number;
+  breakdown?: IoTTelemetryRiskBreakdown;
+  recordedAt: string;
+}
+
+export interface VendorPortalSubmission {
+  id: string;
+  vendorName: string;
+  assetTag: string;
+  workOrderRef: string;
+  certificateNo: string;
+  summary: string;
+  postServiceTestPassed: boolean;
+  status: 'Pending BME Verification' | 'Verified into EHC' | 'Rejected';
+  submittedAt: string;
+  verifiedBy?: string;
+  attachmentKey?: string;
+  attachmentName?: string;
+}
+
+export interface EquipmentSopItem {
+  id: string;
+  sopCode: string;
+  title: string;
+  equipmentType: string;
+  category: 'Critical Care' | 'OT & Anesthesia' | 'Monitoring & Diagnostics' | 'Renal & Dialysis' | 'Neonatal Care';
+  iecStandard: string;
+  revision: string;
+  approvedBy: string;
+  approvedDate: string;
+  startupChecklist: string[];
+  alarmThresholds: Array<{ alarm: string; action: string }>;
+  disinfectionProtocol: string;
+  safetyPrecautions: string[];
+}
+
+export interface OfflineSyncAction {
+  id: string;
+  type: 'CAPA_CLOSE' | 'IOT_TELEMETRY' | 'VENDOR_SUBMIT' | 'WORKSPACE_SYNC';
+  label: string;
+  endpoint: string;
+  method: 'POST' | 'PUT';
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface CloudArchitectureConfig {
+  provider: 'firebase' | 'cloudflare' | 'local';
+  zeroTrustMode: 'dual' | 'firebase' | 'cloudflare_access' | 'staff_session';
+  deploymentMode: 'public_saas' | 'private_cloud' | 'on_premises';
+  residencyRegion: string;
+  dpdpActCompliant: boolean;
+  cloudflareWorkerUrl: string;
+  cfAccessTeamDomain: string;
+  orgId: string;
+  lastCloudSyncAt?: string;
+}
+
+export interface ComplianceClauseReadiness {
+  id: string;
+  standard: 'NABH 2023' | 'JCI FMS' | 'TJC' | 'IEC 60601-1' | '21 CFR Part 11';
+  clauseCode: string;
+  title: string;
+  scorePct: number;
+  status: 'Ready' | 'Attention Needed' | 'Action Required';
+  detail: string;
+}
+
 export interface CmmsState {
   hospitalName: string;
   activeRole: AccessRole;
@@ -532,4 +634,10 @@ export interface CmmsState {
   brandConfig: BrandConfiguration;
   marketingContacts: MarketingContact[];
   emailCampaigns: EmailCampaignRecord[];
+  cloudConfig: CloudArchitectureConfig;
+  auditLogs: AuditTrailEntry[];
+  iotReadings: IoTTelemetryReading[];
+  vendorSubmissions: VendorPortalSubmission[];
+  equipmentSops: EquipmentSopItem[];
+  offlineQueue: OfflineSyncAction[];
 }

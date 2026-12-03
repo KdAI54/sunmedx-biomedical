@@ -1,10 +1,7 @@
 import React, { useState } from 'react';
-import {
-  ComingSoonFeature,
-  ComingSoonFlashModal,
-  ComingSoonModuleView,
-} from './components/ComingSoonFlashModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { EhcModal } from './components/EhcModal';
+import { ExternalVendorPortalView } from './components/ExternalVendorPortalView';
 import { LandingAuthView } from './components/LandingAuthView';
 import { Layout } from './components/Layout';
 import { AssetMasterView } from './modules/AssetMasterView';
@@ -12,6 +9,7 @@ import { NewPurchaseView, ProcurementHubView, SupplyChainView } from './modules/
 import { ComplaintsView } from './modules/ComplaintsView';
 import { NabComplianceView, RecordsVaultView } from './modules/ComplianceRecordsViews';
 import { DashboardView } from './modules/DashboardView';
+import { EquipmentSopView } from './modules/EquipmentSopView';
 import {
   ApprovalsView,
   BudgetPlannerView,
@@ -26,7 +24,6 @@ import {
 import {
   HelpDocsView,
   MasterDataHubView,
-  ServiceAssistantView,
   SettingsRbacView,
   StaffTrainingLogView,
   TrainingCoursesView,
@@ -36,14 +33,12 @@ import { SafetyMeasuresView } from './modules/SafetyMeasuresView';
 import { ServiceHubView } from './modules/ServiceHubView';
 import { CmmsProvider, useCmms } from './store/useCmmsStore';
 
-const ModuleRouter: React.FC<{
-  onTriggerComingSoon: (feature: ComingSoonFeature) => void;
-}> = ({ onTriggerComingSoon }) => {
+const ModuleRouter: React.FC = () => {
   const { activeModule } = useCmms();
 
   switch (activeModule) {
     case 'dashboard':
-      return <DashboardView onTriggerComingSoon={onTriggerComingSoon} />;
+      return <DashboardView />;
     case 'inventory':
       return <AssetMasterView />;
     case 'assets':
@@ -72,8 +67,6 @@ const ModuleRouter: React.FC<{
       return <EscalationMatrixView />;
     case 'predictive':
       return <PredictiveMaintenanceView />;
-    case 'agentlog':
-      return <ComingSoonModuleView feature="agentlog" onTriggerFlash={onTriggerComingSoon} />;
     case 'roi':
       return <UtilityRoiView />;
     case 'reports':
@@ -81,15 +74,13 @@ const ModuleRouter: React.FC<{
     case 'records':
       return <RecordsVaultView />;
     case 'equipmentsop':
-      return <ComingSoonModuleView feature="equipmentsop" onTriggerFlash={onTriggerComingSoon} />;
+      return <EquipmentSopView />;
     case 'compliance':
       return <NabComplianceView />;
     case 'training':
       return <TrainingCoursesView />;
     case 'stafftraining':
       return <StaffTrainingLogView />;
-    case 'servicebot':
-      return <ServiceAssistantView />;
     case 'help':
       return <HelpDocsView />;
     case 'master':
@@ -97,35 +88,52 @@ const ModuleRouter: React.FC<{
     case 'settings':
       return <SettingsRbacView />;
     default:
-      return <DashboardView onTriggerComingSoon={onTriggerComingSoon} />;
+      return <DashboardView />;
   }
 };
 
 const AppShell: React.FC = () => {
   const { currentUser } = useCmms();
-  const [comingSoonFeature, setComingSoonFeature] = useState<ComingSoonFeature | null>(null);
+  const [vendorToken, setVendorToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('vendorToken');
+  });
+
+  if (vendorToken && !currentUser) {
+    return (
+      <ExternalVendorPortalView
+        token={vendorToken}
+        onExit={() => {
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('vendorToken');
+            window.history.replaceState({}, '', url.toString());
+          }
+          setVendorToken(null);
+        }}
+      />
+    );
+  }
 
   if (!currentUser) {
-    return <LandingAuthView />;
+    return <LandingAuthView onOpenVendorToken={(tok) => setVendorToken(tok)} />;
   }
   return (
     <>
-      <Layout onTriggerComingSoon={(f) => setComingSoonFeature(f)}>
-        <ModuleRouter onTriggerComingSoon={(f) => setComingSoonFeature(f)} />
+      <Layout>
+        <ModuleRouter />
       </Layout>
       <EhcModal />
-      <ComingSoonFlashModal
-        feature={comingSoonFeature}
-        onClose={() => setComingSoonFeature(null)}
-      />
     </>
   );
 };
 
 export default function App() {
   return (
-    <CmmsProvider>
-      <AppShell />
-    </CmmsProvider>
+    <ErrorBoundary>
+      <CmmsProvider>
+        <AppShell />
+      </CmmsProvider>
+    </ErrorBoundary>
   );
 }

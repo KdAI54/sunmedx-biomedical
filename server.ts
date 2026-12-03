@@ -14,7 +14,91 @@ interface SessionPayload {
   email: string;
   role: string;
   hospitalName: string;
+  authProvider?: 'firebase' | 'cloudflare_access' | 'staff_session';
   exp: number;
+}
+
+const FIREBASE_PROJECT_ID = 'gen-lang-client-0652346751';
+
+interface VendorTokenPayload {
+  kind: 'vendor_portal';
+  orgId: string;
+  vendorName: string;
+  allowedAssetTag: string;
+  workOrderRef: string;
+  issuedBy: string;
+  exp: number;
+}
+
+interface JwkKey extends crypto.JsonWebKey {
+  kid?: string;
+}
+
+const jwksCache = new Map<string, { keys: JwkKey[]; fetchedAt: number }>();
+
+async function fetchJwksKeys(jwksUrl: string): Promise<JwkKey[]> {
+  const cached = jwksCache.get(jwksUrl);
+  if (cached && Date.now() - cached.fetchedAt < 10 * 60 * 1000) {
+    return cached.keys;
+  }
+  const res = await fetch(jwksUrl);
+  if (!res.ok) {
+    throw new Error(`Unable to fetch JWKS (${res.status})`);
+  }
+  const data = (await res.json()) as { keys?: JwkKey[] };
+  const keys = Array.isArray(data.keys) ? data.keys : [];
+  jwksCache.set(jwksUrl, { keys, fetchedAt: Date.now() });
+  return keys;
+}
+
+async function verifyRs256Jwt(
+  jwt: string,
+  jwksUrl: string,
+  expectedAud: string,
+  expectedIss?: string
+): Promise<Record<string, unknown> | null> {
+  const parts = jwt.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  try {
+    const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as { alg?: string; kid?: string };
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Record<string, unknown>;
+    if (header.alg !== 'RS256') return null;
+
+    const exp = Number(payload.exp || 0);
+    if (!exp || exp * 1000 <= Date.now()) return null;
+
+    const aud = payload.aud;
+    const audMatches = Array.isArray(aud) ? aud.includes(expectedAud) : aud === expectedAud;
+    if (!audMatches) return null;
+
+    if (expectedIss && payload.iss !== expectedIss) return null;
+
+    const keys = await fetchJwksKeys(jwksUrl);
+    const matchingKey = keys.find((k) => k.kty === 'RSA' && (!header.kid || k.kid === header.kid));
+    if (!matchingKey) return null;
+
+    const publicKey = crypto.createPublicKey({ key: matchingKey, format: 'jwk' });
+    const sigBuf = Buffer.from(sigB64, 'base64url');
+    const ok = crypto.verify('RSA-SHA256', Buffer.from(`${headerB64}.${payloadB64}`), publicKey, sigBuf);
+    return ok ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyCloudflareAccessAssertion(req: Request): Promise<string | null> {
+  const jwt = sanitizeText(req.headers['cf-access-jwt-assertion'], 4096);
+  const teamDomain = process.env.CLOUDFLARE_ACCESS_TEAM_DOMAIN?.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const aud = process.env.CLOUDFLARE_ACCESS_AUD?.trim();
+  if (!jwt || !teamDomain || !aud) return null;
+  const payload = await verifyRs256Jwt(jwt, `https://${teamDomain}/cdn-cgi/access/certs`, aud);
+  const email = sanitizeText(payload?.email, 160).toLowerCase();
+  return email && isValidEmail(email) ? email : null;
+}
+
+function sha256Hex(input: string): string {
+  return crypto.createHash('sha256').update(input).digest('hex');
 }
 
 function signSessionToken(payload: SessionPayload): string {
@@ -43,20 +127,137 @@ function verifySessionToken(token: string): SessionPayload | null {
   }
 }
 
-function requireAuth(req: Request, res: Response, next: NextFunction) {
+function signVendorToken(payload: VendorTokenPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyVendorToken(token: string): VendorTokenPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as VendorTokenPayload;
+    if (!parsed || parsed.kind !== 'vendor_portal' || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Authentication required. Please sign in to run AI diagnostics.' });
-    return;
+  if (authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    const session = verifySessionToken(token);
+    if (session) {
+      (req as Request & { session?: SessionPayload }).session = session;
+      next();
+      return;
+    }
   }
-  const token = authHeader.slice(7).trim();
-  const session = verifySessionToken(token);
-  if (!session) {
-    res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
-    return;
+  const cfJwt = sanitizeText(req.headers['cf-access-jwt-assertion'], 4096);
+  const cfEmail = sanitizeText(req.headers['cf-access-authenticated-user-email'], 160).toLowerCase();
+  const cfAccessEnforced = Boolean(process.env.CLOUDFLARE_ACCESS_TEAM_DOMAIN?.trim() && process.env.CLOUDFLARE_ACCESS_AUD?.trim());
+  if (cfJwt) {
+    if (cfAccessEnforced) {
+      const verifiedEmail = await verifyCloudflareAccessAssertion(req);
+      if (!verifiedEmail) {
+        res.status(401).json({ error: 'Invalid or expired Cloudflare Access Zero Trust assertion.' });
+        return;
+      }
+      (req as Request & { session?: SessionPayload }).session = {
+        name: verifiedEmail.split('@')[0] || 'Zero Trust Staff',
+        email: verifiedEmail,
+        role: 'super_admin',
+        hospitalName: 'SunMedX Biomedical Services',
+        authProvider: 'cloudflare_access',
+        exp: Date.now() + 60 * 60 * 1000,
+      };
+      next();
+      return;
+    }
+    if (cfEmail && isValidEmail(cfEmail)) {
+      (req as Request & { session?: SessionPayload }).session = {
+        name: cfEmail.split('@')[0] || 'Zero Trust Staff',
+        email: cfEmail,
+        role: 'super_admin',
+        hospitalName: 'SunMedX Biomedical Services',
+        authProvider: 'cloudflare_access',
+        exp: Date.now() + 60 * 60 * 1000,
+      };
+      next();
+      return;
+    }
   }
-  (req as Request & { session?: SessionPayload }).session = session;
-  next();
+  res.status(401).json({ error: 'Zero Trust authentication required. Please sign in.' });
+}
+
+async function resolveStaffOrVendorCaller(
+  req: Request
+): Promise<{ kind: 'staff'; session: SessionPayload } | { kind: 'vendor'; vendor: VendorTokenPayload } | null> {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    const session = verifySessionToken(token);
+    if (session) return { kind: 'staff', session };
+    const vendorFromBearer = verifyVendorToken(token);
+    if (vendorFromBearer) return { kind: 'vendor', vendor: vendorFromBearer };
+  }
+  const vendorHeader = sanitizeText(
+    req.headers['x-vendor-token'] || req.query?.vendorToken,
+    1024
+  );
+  if (vendorHeader) {
+    const vendor = verifyVendorToken(vendorHeader);
+    if (vendor) return { kind: 'vendor', vendor };
+    return null;
+  }
+  const cfJwt = sanitizeText(req.headers['cf-access-jwt-assertion'], 4096);
+  const cfEmail = sanitizeText(req.headers['cf-access-authenticated-user-email'], 160).toLowerCase();
+  const cfAccessEnforced = Boolean(process.env.CLOUDFLARE_ACCESS_TEAM_DOMAIN?.trim() && process.env.CLOUDFLARE_ACCESS_AUD?.trim());
+  if (cfJwt) {
+    if (cfAccessEnforced) {
+      const verifiedEmail = await verifyCloudflareAccessAssertion(req);
+      if (verifiedEmail) {
+        return {
+          kind: 'staff',
+          session: {
+            name: verifiedEmail.split('@')[0] || 'Zero Trust Staff',
+            email: verifiedEmail,
+            role: 'super_admin',
+            hospitalName: 'SunMedX Biomedical Services',
+            authProvider: 'cloudflare_access',
+            exp: Date.now() + 60 * 60 * 1000,
+          },
+        };
+      }
+      return null;
+    }
+    if (cfEmail && isValidEmail(cfEmail)) {
+      return {
+        kind: 'staff',
+        session: {
+          name: cfEmail.split('@')[0] || 'Zero Trust Staff',
+          email: cfEmail,
+          role: 'super_admin',
+          hospitalName: 'SunMedX Biomedical Services',
+          authProvider: 'cloudflare_access',
+          exp: Date.now() + 60 * 60 * 1000,
+        },
+      };
+    }
+  }
+  return null;
 }
 
 interface EquipmentInput {
@@ -111,17 +312,79 @@ function escapeHtml(text: string): string {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '4mb' }));
+
+  const devAuditLedger = new Map<string, Array<Record<string, unknown>>>();
+  const devWorkspaceSnapshots = new Map<string, { state: unknown; updatedAt: string; updatedBy: string }>();
+  const devR2Objects = new Map<string, { buffer: Buffer; contentType: string; fileName: string }>();
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY) });
   });
 
-  app.post('/api/auth/session', (req, res) => {
-    const name = sanitizeText(req.body?.name, 80);
-    const email = sanitizeText(req.body?.email, 120).toLowerCase();
-    const role = sanitizeText(req.body?.role, 32);
+  app.get('/api/cloud/status', (req, res) => {
+    const cfEmail = sanitizeText(req.headers['cf-access-authenticated-user-email'], 160);
+    const cfJwtPresent = Boolean(req.headers['cf-access-jwt-assertion']);
+    res.json({
+      ok: true,
+      runtime: 'express-node-dev',
+      firebaseConfigured: true,
+      cloudflareD1Configured: false,
+      cloudflareKvConfigured: false,
+      cloudflareR2Configured: false,
+      cloudflareAccessConfigured: Boolean(process.env.CLOUDFLARE_ACCESS_TEAM_DOMAIN?.trim() && process.env.CLOUDFLARE_ACCESS_AUD?.trim()),
+      cfAccessHeaderDetected: Boolean(cfEmail || cfJwtPresent),
+      cfAccessEmail: cfEmail || null,
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      brevoConfigured: Boolean(process.env.BREVO_API_KEY?.trim()),
+      deploymentMode: process.env.DEPLOYMENT_MODE || 'public_saas',
+      dataResidency: process.env.DATA_RESIDENCY || 'IN-DPDP-2023',
+    });
+  });
+
+  app.post('/api/auth/session', async (req, res) => {
+    const cfAccessEnforced = Boolean(process.env.CLOUDFLARE_ACCESS_TEAM_DOMAIN?.trim() && process.env.CLOUDFLARE_ACCESS_AUD?.trim());
+    let verifiedCfEmail: string | null = null;
+    if (cfAccessEnforced && req.headers['cf-access-jwt-assertion']) {
+      verifiedCfEmail = await verifyCloudflareAccessAssertion(req);
+      if (!verifiedCfEmail) {
+        res.status(401).json({ error: 'Cloudflare Access JWT signature verification failed.' });
+        return;
+      }
+    }
+
+    const cfEmail =
+      verifiedCfEmail || sanitizeText(req.headers['cf-access-authenticated-user-email'], 160).toLowerCase();
+    let name = sanitizeText(req.body?.name, 80) || (cfEmail ? cfEmail.split('@')[0] : '');
+    let email = verifiedCfEmail || sanitizeText(req.body?.email, 120).toLowerCase() || cfEmail;
+    const role = sanitizeText(req.body?.role, 32) || 'super_admin';
     const hospitalName = sanitizeText(req.body?.hospitalName, 120) || 'SunMedX Biomedical Services';
+    const rawProvider = sanitizeText(req.body?.authProvider, 32);
+    const firebaseIdToken = typeof req.body?.firebaseIdToken === 'string' ? req.body.firebaseIdToken.trim() : '';
+
+    if (rawProvider === 'firebase' && firebaseIdToken) {
+      const fbPayload = await verifyRs256Jwt(
+        firebaseIdToken,
+        'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com',
+        FIREBASE_PROJECT_ID,
+        `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`
+      );
+      if (!fbPayload) {
+        res.status(401).json({ error: 'Firebase ID token verification failed.' });
+        return;
+      }
+      const fbEmail = sanitizeText(fbPayload.email, 160).toLowerCase();
+      if (fbEmail && isValidEmail(fbEmail)) email = fbEmail;
+      const fbName = sanitizeText(fbPayload.name, 80);
+      if (fbName) name = fbName;
+    }
+
+    const authProvider: SessionPayload['authProvider'] =
+      rawProvider === 'firebase'
+        ? 'firebase'
+        : cfEmail || rawProvider === 'cloudflare_access'
+          ? 'cloudflare_access'
+          : 'staff_session';
 
     if (!name || !email || !email.includes('@')) {
       res.status(400).json({ error: 'Valid staff name and work email are required.' });
@@ -137,12 +400,77 @@ async function startServer() {
       email,
       role,
       hospitalName,
+      authProvider,
       exp: Date.now() + 12 * 60 * 60 * 1000,
     };
     const token = signSessionToken(payload);
     res.json({
       token,
-      user: { name: payload.name, email: payload.email, role: payload.role, hospitalName: payload.hospitalName },
+      user: {
+        name: payload.name,
+        email: payload.email,
+        role: payload.role,
+        hospitalName: payload.hospitalName,
+        authProvider: payload.authProvider,
+      },
+    });
+  });
+
+  app.post('/api/vendor-portal/token', requireAuth, (req, res) => {
+    const auth = (req as Request & { session?: SessionPayload }).session!;
+    if (auth.role === 'clinical_user') {
+      res.status(403).json({ error: 'Biomedical or Admin authority is required to issue vendor tokens.' });
+      return;
+    }
+    const orgId = sanitizeText(req.body?.orgId, 80) || 'sunmedx-default-org';
+    const vendorName = sanitizeText(req.body?.vendorName, 120);
+    const allowedAssetTag = sanitizeText(req.body?.allowedAssetTag, 60) || '*';
+    const workOrderRef = sanitizeText(req.body?.workOrderRef, 80) || '';
+    const validHours = Math.max(1, Math.min(168, Number(req.body?.validHours) || 72));
+    if (!vendorName) {
+      res.status(400).json({ error: 'Vendor name is required to issue a scoped vendor token.' });
+      return;
+    }
+    const exp = Date.now() + validHours * 60 * 60 * 1000;
+    const token = signVendorToken({
+      kind: 'vendor_portal',
+      orgId,
+      vendorName,
+      allowedAssetTag,
+      workOrderRef,
+      issuedBy: auth.email,
+      exp,
+    });
+    res.json({
+      ok: true,
+      token,
+      expiresAt: new Date(exp).toISOString(),
+      vendorName,
+      allowedAssetTag,
+      workOrderRef,
+    });
+  });
+
+  app.get('/api/vendor-portal/session', (req, res) => {
+    const token = sanitizeText(req.query?.token, 1024);
+    if (!token) {
+      res.status(400).json({ error: 'Vendor token query parameter is required.' });
+      return;
+    }
+    const vendor = verifyVendorToken(token);
+    if (!vendor) {
+      res.status(401).json({ error: 'Vendor portal link is invalid or expired.' });
+      return;
+    }
+    res.json({
+      ok: true,
+      session: {
+        orgId: vendor.orgId,
+        vendorName: vendor.vendorName,
+        allowedAssetTag: vendor.allowedAssetTag,
+        workOrderRef: vendor.workOrderRef,
+        expiresAt: new Date(vendor.exp).toISOString(),
+      },
     });
   });
 
@@ -704,6 +1032,311 @@ async function startServer() {
       messageIds,
       sentAt: new Date().toISOString(),
     });
+  });
+
+  app.post('/api/work-orders/close', requireAuth, (req, res) => {
+    const auth = (req as Request & { session?: SessionPayload }).session!;
+    if (auth.role === 'clinical_user') {
+      res.status(403).json({ error: 'Biomedical or Hospital Admin authority is required to close CAPA work orders.' });
+      return;
+    }
+
+    const breakdownId = sanitizeText(req.body?.breakdownId, 80);
+    const complaintCode = sanitizeText(req.body?.complaintCode, 60);
+    const assetTag = sanitizeText(req.body?.assetTag, 60);
+    const assetCriticality = sanitizeText(req.body?.assetCriticality, 60);
+    const rcaSummary = sanitizeMultiline(req.body?.rcaSummary, 1000);
+    const correctiveAction = sanitizeMultiline(req.body?.correctiveAction, 1000);
+    const verificationTestResult = sanitizeMultiline(req.body?.verificationTestResult, 600);
+    const returnedToServiceAt = sanitizeText(req.body?.returnedToServiceAt, 40) || new Date().toISOString().slice(0, 16);
+    const effectivenessVerificationDate = sanitizeText(req.body?.effectivenessVerificationDate, 20);
+    const prevHash = sanitizeText(req.body?.prevHash, 64) || '0'.repeat(64);
+
+    const rawWhys = Array.isArray(req.body?.fiveWhys) ? req.body.fiveWhys : [];
+    const fiveWhys = rawWhys.map((w: unknown) => sanitizeText(w, 280)).filter((w: string) => w.length >= 3);
+
+    const requiresStrictCapa =
+      assetCriticality.includes('Life-Support') ||
+      assetCriticality.includes('High Risk') ||
+      assetCriticality.includes('Diagnostic') ||
+      assetCriticality.includes('Medium Risk');
+
+    if (!breakdownId || !complaintCode) {
+      res.status(400).json({ error: 'Breakdown ID and complaint code are required.' });
+      return;
+    }
+    if (!rcaSummary || !correctiveAction || !verificationTestResult) {
+      res.status(400).json({ error: 'Root cause summary, corrective action, and post-repair verification test are required.' });
+      return;
+    }
+    if (requiresStrictCapa && fiveWhys.length < 5) {
+      res.status(400).json({
+        error:
+          'CAPA Gate Rejected: Life-Support / Diagnostic equipment requires all 5 completed 5-Whys root cause steps before closure.',
+      });
+      return;
+    }
+    if (requiresStrictCapa && !effectivenessVerificationDate) {
+      res.status(400).json({
+        error:
+          'CAPA Gate Rejected: Please schedule a 30-day Effectiveness Verification follow-up date before closing this work order.',
+      });
+      return;
+    }
+
+    const closedAt = new Date().toISOString();
+    const canonical = JSON.stringify({
+      seq: 'CAPA_CLOSE',
+      breakdownId,
+      complaintCode,
+      assetTag,
+      actor: auth.email,
+      fiveWhys,
+      effectivenessVerificationDate,
+      closedAt,
+      prevHash,
+    });
+    const entryHash = sha256Hex(`${prevHash}:${canonical}`);
+
+    res.json({
+      ok: true,
+      serverClosed: true,
+      breakdownId,
+      complaintCode,
+      fiveWhys,
+      effectivenessVerificationDate: effectivenessVerificationDate || '',
+      effectivenessStatus: effectivenessVerificationDate ? 'Scheduled' : 'Verified Effective',
+      returnedToServiceAt,
+      closedAt,
+      auditHash: entryHash,
+      prevHash,
+    });
+  });
+
+  app.post('/api/audit/append', requireAuth, (req, res) => {
+    const auth = (req as Request & { session?: SessionPayload }).session!;
+    const actionType = sanitizeText(req.body?.actionType, 80);
+    const entityRef = sanitizeText(req.body?.entityRef, 80);
+    const summary = sanitizeText(req.body?.summary, 400);
+    const orgId = sanitizeText(req.body?.orgId, 80) || 'default-org';
+    const seq = Math.max(1, Number(req.body?.seq) || 1);
+    const prevHash = sanitizeText(req.body?.prevHash, 64) || '0'.repeat(64);
+    const timestamp = new Date().toISOString();
+
+    if (!actionType || !summary) {
+      res.status(400).json({ error: 'actionType and summary are required to append to the audit ledger.' });
+      return;
+    }
+
+    const canonical = JSON.stringify({
+      seq,
+      timestamp,
+      actorEmail: auth.email,
+      actorRole: auth.role,
+      actionType,
+      entityRef,
+      summary,
+    });
+    const entryHash = sha256Hex(`${prevHash}:${canonical}`);
+    const entry = {
+      id: `AUD-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      seq,
+      timestamp,
+      actorName: auth.name,
+      actorEmail: auth.email,
+      actorRole: auth.role,
+      actionType,
+      entityRef,
+      summary,
+      prevHash,
+      entryHash,
+    };
+
+    const existing = devAuditLedger.get(orgId) || [];
+    devAuditLedger.set(orgId, [entry, ...existing].slice(0, 500));
+
+    res.json({ ok: true, entry });
+  });
+
+  app.get('/api/audit/list', requireAuth, (req, res) => {
+    const orgId = sanitizeText(req.query?.orgId, 80) || 'default-org';
+    res.json({ ok: true, source: 'express-memory', entries: devAuditLedger.get(orgId) || [] });
+  });
+
+  app.get('/api/cloud/workspace', requireAuth, (req, res) => {
+    const orgId = sanitizeText(req.query?.orgId, 80) || 'default-org';
+    const found = devWorkspaceSnapshots.get(orgId);
+    res.json({
+      ok: true,
+      d1Bound: false,
+      updatedAt: found?.updatedAt || null,
+      updatedBy: found?.updatedBy || null,
+      snapshot: found?.state || null,
+    });
+  });
+
+  app.put('/api/cloud/workspace', requireAuth, (req, res) => {
+    const auth = (req as Request & { session?: SessionPayload }).session!;
+    const orgId = sanitizeText(req.body?.orgId, 80) || 'default-org';
+    const state = req.body?.state;
+    if (!state || typeof state !== 'object') {
+      res.status(400).json({ error: 'Workspace state payload is required.' });
+      return;
+    }
+    const updatedAt = new Date().toISOString();
+    devWorkspaceSnapshots.set(orgId, { state, updatedAt, updatedBy: auth.email });
+    res.json({ ok: true, syncedToD1: false, cachedInKv: false, updatedAt });
+  });
+
+  app.post('/api/iot/telemetry', requireAuth, (req, res) => {
+    const equipmentId = sanitizeText(req.body?.equipmentId, 80);
+    const assetTag = sanitizeText(req.body?.assetTag, 60);
+    const vibrationRms = Math.max(0, Math.min(50, Number(req.body?.vibrationRms) || 0));
+    const tempCelsius = Math.max(-20, Math.min(120, Number(req.body?.tempCelsius) || 24));
+    const pressureDrift = Math.max(0, Math.min(50, Number(req.body?.pressureDrift) || 0));
+    const calStatusRaw = sanitizeText(req.body?.calStatus, 25);
+    const calStatus = calStatusRaw === 'Overdue' || calStatusRaw === 'Expiring Soon' ? calStatusRaw : 'Valid';
+    const operatingHours = Math.max(0, Math.min(300000, Number(req.body?.operatingHours) || 0));
+    const failureCount = Math.max(0, Math.min(500, Number(req.body?.failureCount) || 0));
+
+    if (!equipmentId || !assetTag) {
+      res.status(400).json({ error: 'equipmentId and assetTag are required.' });
+      return;
+    }
+
+    const vibScore = Math.round(Math.min(30, vibrationRms * 5.5));
+    const thermalPressureScore = Math.round(
+      Math.min(25, Math.max(0, tempCelsius - 34) * 1.6 + Math.max(0, pressureDrift) * 1.2)
+    );
+    const wearScore = Math.round(Math.min(20, (operatingHours / 12000) * 20));
+    const faultScore = Math.round(Math.min(15, failureCount * 4));
+    const calScore = calStatus === 'Overdue' ? 10 : calStatus === 'Expiring Soon' ? 5 : 0;
+    const riskScore = Math.round(Math.min(100, vibScore + thermalPressureScore + wearScore + faultScore + calScore));
+    const breakdown = { vibScore, thermalPressureScore, wearScore, faultScore, calScore };
+    const recordedAt = new Date().toISOString();
+
+    res.json({
+      ok: true,
+      reading: {
+        id: `IOT-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        equipmentId,
+        assetTag,
+        vibrationRms,
+        tempCelsius,
+        pressureDrift,
+        calStatus,
+        operatingHours,
+        riskScore,
+        breakdown,
+        recordedAt,
+      },
+    });
+  });
+
+  app.post('/api/vendor-portal/submit', async (req, res) => {
+    const caller = await resolveStaffOrVendorCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: 'Authentication or valid External Vendor Portal token is required.' });
+      return;
+    }
+
+    const vendorName =
+      caller.kind === 'vendor' ? caller.vendor.vendorName : sanitizeText(req.body?.vendorName, 120);
+    const assetTag = sanitizeText(req.body?.assetTag, 60);
+    const workOrderRef =
+      caller.kind === 'vendor' && caller.vendor.workOrderRef
+        ? caller.vendor.workOrderRef
+        : sanitizeText(req.body?.workOrderRef, 80);
+    const certificateNo = sanitizeText(req.body?.certificateNo, 100);
+    const summary = sanitizeMultiline(req.body?.summary, 800);
+    const postServiceTestPassed = Boolean(req.body?.postServiceTestPassed);
+    const attachmentKey = sanitizeText(req.body?.attachmentKey, 200);
+    const attachmentName = sanitizeText(req.body?.attachmentName, 120);
+
+    if (
+      caller.kind === 'vendor' &&
+      caller.vendor.allowedAssetTag !== '*' &&
+      assetTag !== caller.vendor.allowedAssetTag
+    ) {
+      res.status(403).json({
+        error: `Vendor token is scoped strictly to asset ${caller.vendor.allowedAssetTag}.`,
+      });
+      return;
+    }
+
+    if (!vendorName || !assetTag || !certificateNo || !summary) {
+      res.status(400).json({ error: 'Vendor name, asset tag, NABL/OEM certificate number, and service summary are required.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      submission: {
+        id: `VSUB-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        vendorName,
+        assetTag,
+        workOrderRef,
+        certificateNo,
+        summary,
+        postServiceTestPassed,
+        status: 'Pending BME Verification',
+        submittedAt: new Date().toISOString(),
+        attachmentKey: attachmentKey || undefined,
+        attachmentName: attachmentName || undefined,
+      },
+    });
+  });
+
+  app.post('/api/cloud/r2-upload', async (req, res) => {
+    const caller = await resolveStaffOrVendorCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: 'Authentication or valid External Vendor Portal token is required.' });
+      return;
+    }
+    const fileName = sanitizeText(req.body?.fileName, 120).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const orgId = caller.kind === 'vendor' ? caller.vendor.orgId : sanitizeText(req.body?.orgId, 60) || 'default-org';
+    const contentType = sanitizeText(req.body?.contentType, 80) || 'application/pdf';
+    const contentBase64 = typeof req.body?.contentBase64 === 'string' ? req.body.contentBase64.slice(0, 2_500_000) : '';
+    if (!fileName || !contentBase64) {
+      res.status(400).json({ error: 'fileName and contentBase64 are required.' });
+      return;
+    }
+    const objectKey = `${orgId}/${Date.now()}-${fileName}`;
+    const buffer = Buffer.from(contentBase64, 'base64');
+    if (devR2Objects.size >= 25) {
+      const oldestKey = devR2Objects.keys().next().value;
+      if (oldestKey) devR2Objects.delete(oldestKey);
+    }
+    devR2Objects.set(objectKey, { buffer, contentType, fileName });
+
+    res.json({
+      ok: true,
+      storedInR2: true,
+      objectKey,
+      fileName,
+      uploadedAt: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/cloud/r2-object', async (req, res) => {
+    const caller = await resolveStaffOrVendorCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: 'Authentication or valid External Vendor Portal token is required.' });
+      return;
+    }
+    const key = sanitizeText(req.query?.key, 240);
+    if (!key || key.includes('..')) {
+      res.status(400).json({ error: 'Valid object key is required.' });
+      return;
+    }
+    const found = devR2Objects.get(key);
+    if (!found) {
+      res.status(404).json({ error: 'Attachment object not found in preview cache (re-upload or deploy with DOCS_R2 binding).' });
+      return;
+    }
+    res.setHeader('Content-Type', found.contentType);
+    res.setHeader('Content-Disposition', `inline; filename="${found.fileName}"`);
+    res.send(found.buffer);
   });
 
   if (process.env.NODE_ENV !== 'production') {

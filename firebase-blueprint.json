@@ -1,0 +1,198 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted global administrator identity record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Non-PII workspace display profile for authenticated staff.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "hospital_admin", "bme_admin", "clinical_user"] },
+        "organizationId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "organizationId", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "PII-isolated private contact record for authenticated staff.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "hospitalName": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Multi-tenant hospital group or biomedical service provider tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "deploymentMode": { "type": "string", "enum": ["public_saas", "private_cloud", "on_premises"] },
+        "residencyRegion": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "deploymentMode", "residencyRegion", "createdAt", "updatedAt"]
+    },
+    "OrganizationMember": {
+      "title": "OrganizationMember",
+      "description": "Authorized member within an organization tenant.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "hospital_admin", "bme_admin", "clinical_user"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "EquipmentAsset": {
+      "title": "EquipmentAsset",
+      "description": "Registered biomedical device with criticality, site, telemetry, and calibration status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "assetTag": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "equipmentType": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 120 },
+        "site": { "type": "string", "maxLength": 120 },
+        "criticality": { "type": "string", "enum": ["Life-Support / High Risk", "Medium Risk", "Low Risk"] },
+        "status": { "type": "string", "enum": ["Active", "Under Repair", "Condemned", "Idle"] },
+        "calStatus": { "type": "string", "enum": ["Valid", "Expiring Soon", "Overdue"] },
+        "operatingHours": { "type": "number" },
+        "riskScore": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "assetTag", "name", "criticality", "status", "createdAt", "updatedAt"]
+    },
+    "CapaWorkOrder": {
+      "title": "CapaWorkOrder",
+      "description": "Corrective maintenance work order enforcing mandatory 5-Whys CAPA before closure.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "complaintCode": { "type": "string", "maxLength": 64 },
+        "equipmentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "equipmentCriticality": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Resolved"] },
+        "fiveWhys": { "type": "array" },
+        "correctiveAction": { "type": "string", "maxLength": 1000 },
+        "effectivenessVerificationDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "complaintCode", "equipmentId", "equipmentCriticality", "status", "createdAt", "updatedAt"]
+    },
+    "ImmutableAuditEntry": {
+      "title": "ImmutableAuditEntry",
+      "description": "Append-only, hash-chained compliance audit trail record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "actorUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actionType": { "type": "string", "maxLength": 80 },
+        "entityRef": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "prevHash": { "type": "string", "maxLength": 128 },
+        "entryHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorEmail", "actionType", "entityRef", "summary", "prevHash", "entryHash", "createdAt"]
+    },
+    "WorkspaceShard": {
+      "title": "WorkspaceShard",
+      "description": "Tenant-scoped operational state shard stored under size limits.",
+      "type": "object",
+      "properties": {
+        "shardId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shardId", "updatedByUid", "updatedAt"]
+    },
+    "VendorSubmission": {
+      "title": "VendorSubmission",
+      "description": "Sandboxed vendor or NABL calibration laboratory work order deliverable.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "submittedByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "vendorName": { "type": "string", "maxLength": 160 },
+        "assetTag": { "type": "string", "maxLength": 64 },
+        "certificateNo": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Submitted", "Verified", "Rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "submittedByUid", "vendorName", "assetTag", "certificateNo", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted global admin accounts."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public staff profile without PII."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner-only PII record."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Tenant organization root document."
+    },
+    "/organizations/{orgId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/OrganizationMember" },
+      "description": "Organization RBAC members."
+    },
+    "/organizations/{orgId}/equipments/{equipmentId}": {
+      "schema": { "$ref": "#/entities/EquipmentAsset" },
+      "description": "Biomedical equipment registry per tenant."
+    },
+    "/organizations/{orgId}/workOrders/{workOrderId}": {
+      "schema": { "$ref": "#/entities/CapaWorkOrder" },
+      "description": "Corrective work orders with server-enforced 5-Whys CAPA closure."
+    },
+    "/organizations/{orgId}/auditLogs/{auditId}": {
+      "schema": { "$ref": "#/entities/ImmutableAuditEntry" },
+      "description": "Append-only immutable audit log chain."
+    },
+    "/organizations/{orgId}/workspaceShards/{shardId}": {
+      "schema": { "$ref": "#/entities/WorkspaceShard" },
+      "description": "Synchronized operational collections and brand/cloud config shards."
+    },
+    "/organizations/{orgId}/vendorSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/VendorSubmission" },
+      "description": "Sandboxed vendor portal calibration and service deliverables."
+    }
+  }
+}

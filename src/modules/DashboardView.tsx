@@ -1,28 +1,47 @@
 import React from 'react';
-import { ArrowRight, BookOpen, Bot, Clock, FileCheck2, Plus, ShieldAlert, Zap } from 'lucide-react';
-import { ComingSoonFeature } from '../components/ComingSoonFlashModal';
+import { Activity, ArrowRight, BookOpen, FileCheck2, Lock, Plus, ShieldAlert, ShieldCheck, UploadCloud, Zap } from 'lucide-react';
 import { useCmms } from '../store/useCmmsStore';
 
-export const DashboardView: React.FC<{
-  onTriggerComingSoon?: (feature: ComingSoonFeature) => void;
-}> = ({ onTriggerComingSoon }) => {
+export const DashboardView: React.FC = () => {
   const {
     state,
+    activeSite,
     setActiveModule,
     openEhcModal,
     ppmCompletionRate,
     overdueCalibrationsCount,
     fleetMtbfHours,
     auditReadiness,
+    overallReadinessPct,
+    getLatestAssetRiskScore,
+    loadDemoData,
   } = useCmms();
 
-  const totalAssets = state.equipments.length;
-  const activeCount = state.equipments.filter((v) => v.status === 'Active').length;
-  const openComplaints = state.breakdowns.filter((b) => b.status !== 'Resolved').length;
-  const pmDueCount = state.pmTasks.filter((p) => p.status === 'Due Soon' || p.status === 'Overdue').length;
+  const siteEquipments =
+    activeSite === 'ALL' ? state.equipments : state.equipments.filter((e) => e.site === activeSite);
+  const siteEquipmentIds = new Set(siteEquipments.map((e) => e.id));
+
+  const totalAssets = siteEquipments.length;
+  const activeCount = siteEquipments.filter((v) => v.status === 'Active').length;
+  const openComplaints = state.breakdowns.filter(
+    (b) => b.status !== 'Resolved' && (activeSite === 'ALL' || siteEquipmentIds.has(b.equipmentId))
+  ).length;
+  const pmDueCount = state.pmTasks.filter(
+    (p) => (p.status === 'Due Soon' || p.status === 'Overdue') && (activeSite === 'ALL' || siteEquipmentIds.has(p.equipmentId))
+  ).length;
   const pendingApprovals = state.approvals.filter((a) => a.stage !== 'Approved' && a.stage !== 'Rejected').length;
   const lowStockCount = state.spares.filter((s) => s.stockQty <= s.minReorderLevel).length;
   const auditPassed = auditReadiness.filter((a) => a.passed).length;
+
+  const pendingCapaEffectiveness = state.breakdowns.filter(
+    (b) => b.status === 'Resolved' && b.effectivenessStatus === 'Scheduled'
+  ).length;
+
+  const highRiskIoTAssets = siteEquipments
+    .map((eq) => ({ eq, riskScore: getLatestAssetRiskScore(eq.id) }))
+    .filter((item): item is { eq: typeof siteEquipments[number]; riskScore: number } => item.riskScore !== null)
+    .sort((a, b) => b.riskScore - a.riskScore)
+    .slice(0, 4);
 
   const totalSafetyCerts = state.safetyCertificates.length;
   const passedSafetyCerts = state.safetyCertificates.filter((c) => c.result === 'Pass').length;
@@ -30,21 +49,21 @@ export const DashboardView: React.FC<{
   const coveredSafetyIds = new Set(
     state.safetyCertificates.filter((c) => c.result === 'Pass').map((c) => c.equipmentId)
   );
-  const highRiskUncoveredCount = state.equipments.filter(
+  const highRiskUncoveredCount = siteEquipments.filter(
     (e) => e.status !== 'Condemned' && e.criticality === 'Life-Support / High Risk' && !coveredSafetyIds.has(e.id)
   ).length;
 
   const deptNames = Array.from(
     new Set([
       ...state.departments.map((d) => d.name),
-      ...state.equipments.map((e) => e.department),
+      ...siteEquipments.map((e) => e.department),
     ])
   ).filter(Boolean);
 
   const deptCounts = deptNames.map((name) => ({
     name,
-    total: state.equipments.filter((v) => v.department === name).length,
-    active: state.equipments.filter((v) => v.department === name && v.status === 'Active').length,
+    total: siteEquipments.filter((v) => v.department === name).length,
+    active: siteEquipments.filter((v) => v.department === name && v.status === 'Active').length,
   }));
 
   const approvalStages = [
@@ -92,7 +111,16 @@ export const DashboardView: React.FC<{
             Biomedical Operations Overview
           </h2>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {totalAssets === 0 && (
+            <button
+              type="button"
+              onClick={loadDemoData}
+              className="px-4 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Load Demo Hospital Data
+            </button>
+          )}
           <button
             onClick={() => setActiveModule('assets')}
             className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
@@ -245,14 +273,22 @@ export const DashboardView: React.FC<{
 
           <div className="mt-5 pt-4 border-t border-slate-100 space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-600 font-medium">Audit Readiness</span>
+              <span className="text-slate-600 font-medium">Accreditation Readiness</span>
               <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                {auditPassed}/{auditReadiness.length} Verified
+                {overallReadinessPct}% · {auditPassed}/{auditReadiness.length}
               </span>
+            </div>
+            <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full ${
+                  overallReadinessPct >= 85 ? 'bg-emerald-600' : overallReadinessPct >= 50 ? 'bg-amber-500' : 'bg-[#0B7CB8]'
+                }`}
+                style={{ width: `${Math.max(4, overallReadinessPct)}%` }}
+              />
             </div>
             <button
               onClick={() => setActiveModule('compliance')}
-              className="w-full py-2.5 px-3 text-xs font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 rounded-lg transition-colors"
+              className="w-full py-2.5 px-3 text-xs font-semibold text-sky-800 bg-sky-50 hover:bg-sky-100 rounded-lg transition-colors cursor-pointer"
             >
               Open Compliance Hub
             </button>
@@ -314,6 +350,75 @@ export const DashboardView: React.FC<{
         </section>
       </div>
 
+      {/* Continuous Telemetry Watchlist, CAPA Effectiveness & Audit Ledger Strip */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <button
+          type="button"
+          onClick={() => setActiveModule('predictive')}
+          className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-5 space-y-2 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+              <Activity className="w-4 h-4 text-[#0B7CB8]" />
+              IoT Telemetry Watchlist
+            </span>
+            <span className="font-mono text-slate-500 tabular-nums">{state.iotReadings.length} logs</span>
+          </div>
+          {highRiskIoTAssets.length === 0 ? (
+            <p className="text-xs text-slate-500">Log vibration &amp; thermal sensor readings in Predictive Insights for hourly fleet risk scoring.</p>
+          ) : (
+            <div className="space-y-1 text-xs">
+              {highRiskIoTAssets.slice(0, 2).map(({ eq, riskScore }) => (
+                <div key={eq.id} className="flex items-center justify-between font-mono">
+                  <span className="text-slate-700 truncate">{eq.assetTag} · {eq.name}</span>
+                  <span className={`font-bold tabular-nums ${riskScore >= 75 ? 'text-red-700' : 'text-emerald-700'}`}>
+                    {riskScore}/100
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveModule('complaints')}
+          className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-5 space-y-2 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-700" />
+              5-Whys CAPA Effectiveness Gate
+            </span>
+            <span className="font-mono font-bold text-slate-900 tabular-nums">{pendingCapaEffectiveness}</span>
+          </div>
+          <p className="text-xs text-slate-500">
+            {pendingCapaEffectiveness > 0
+              ? `${pendingCapaEffectiveness} closed work order(s) have a scheduled 30-day Effectiveness Verification due.`
+              : 'All resolved work orders meet CAPA 5-Whys & effectiveness verification rules.'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveModule('compliance')}
+          className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-5 space-y-2 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+              <Lock className="w-4 h-4 text-[#0B7CB8]" />
+              21 CFR Part 11 Audit Chain
+            </span>
+            <span className="font-mono font-bold text-slate-900 tabular-nums">{state.auditLogs.length}</span>
+          </div>
+          <p className="text-xs text-slate-500">
+            {state.auditLogs.length > 0
+              ? `Latest SHA-256 hash: ${state.auditLogs[0].entryHash.slice(0, 14)}...`
+              : 'Cryptographic SHA-256 chain initializes automatically on your first auditable action.'}
+          </p>
+        </button>
+      </div>
+
       {/* Safety Measures Insight & Upcoming Capabilities */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <button
@@ -360,57 +465,55 @@ export const DashboardView: React.FC<{
 
         <button
           type="button"
-          onClick={() => onTriggerComingSoon?.('agentlog')}
+          onClick={() => setActiveModule('equipmentsop')}
           className="text-left bg-white/75 backdrop-blur-xl border border-white/80 hover:bg-white/90 rounded-xl p-6 flex flex-col justify-between gap-4 transition-all shadow-[0_8px_30px_rgba(15,23,42,0.05)] cursor-pointer"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-slate-900/90 text-sky-300 flex items-center justify-center shrink-0">
-                <Bot className="w-4 h-4" />
+              <div className="w-9 h-9 rounded-lg bg-sky-50/90 border border-sky-100 text-[#0B7CB8] flex items-center justify-center shrink-0">
+                <BookOpen className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Agent Decision Log</h3>
-                <p className="text-xs text-slate-500">AI Triage &amp; Engineer Approval Ledger</p>
+                <h3 className="text-sm font-semibold text-slate-900">Equipment SOP Library</h3>
+                <p className="text-xs text-slate-500">Clinical Pre-Use, Alarm &amp; Disinfection Guides</p>
               </div>
             </div>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded bg-amber-400 text-amber-950 shrink-0 whitespace-nowrap">
-              <Clock className="w-2.5 h-2.5" />
-              COMING SOON
+            <span className="font-mono font-bold text-lg text-slate-900 tabular-nums shrink-0">
+              {state.equipmentSops.length}
             </span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Chronological audit trail of automated AI escalations, spare-part triggers, and biomedical engineer overrides.
+            Version-controlled start-up checklists, bedside alarm escalation steps, and IS/IEC sanitization protocols.
           </p>
           <div className="text-xs font-semibold text-sky-700 inline-flex items-center gap-1">
-            Preview Agent Decision Log <ArrowRight className="w-3.5 h-3.5" />
+            Open Equipment SOPs <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </button>
 
         <button
           type="button"
-          onClick={() => onTriggerComingSoon?.('equipmentsop')}
+          onClick={() => setActiveModule('assets')}
           className="text-left bg-white/75 backdrop-blur-xl border border-white/80 hover:bg-white/90 rounded-xl p-6 flex flex-col justify-between gap-4 transition-all shadow-[0_8px_30px_rgba(15,23,42,0.05)] cursor-pointer"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-slate-900/90 text-sky-300 flex items-center justify-center shrink-0">
-                <BookOpen className="w-4 h-4" />
+              <div className="w-9 h-9 rounded-lg bg-sky-50/90 border border-sky-100 text-[#0B7CB8] flex items-center justify-center shrink-0">
+                <UploadCloud className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-slate-900">Equipment SOP</h3>
-                <p className="text-xs text-slate-500">Standard Operating Procedures Library</p>
+                <h3 className="text-sm font-semibold text-slate-900">Vendor Deliverable Queue</h3>
+                <p className="text-xs text-slate-500">Sandboxed NABL &amp; OEM Submissions</p>
               </div>
             </div>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded bg-amber-400 text-amber-950 shrink-0 whitespace-nowrap">
-              <Clock className="w-2.5 h-2.5" />
-              COMING SOON
+            <span className="font-mono font-bold text-lg text-amber-700 tabular-nums shrink-0">
+              {state.vendorSubmissions.filter((v) => v.status === 'Pending BME Verification').length}
             </span>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Version-controlled start-up protocols, alarm response guides, and disinfection SOPs linked by asset category.
+            Pending external partner calibration certificates and field service reports awaiting BME Admin sign-off into EHC.
           </p>
           <div className="text-xs font-semibold text-sky-700 inline-flex items-center gap-1">
-            Preview Equipment SOP <ArrowRight className="w-3.5 h-3.5" />
+            Review Vendor Queue <ArrowRight className="w-3.5 h-3.5" />
           </div>
         </button>
       </div>

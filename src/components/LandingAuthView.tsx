@@ -5,22 +5,29 @@ import {
   ArrowRight,
   CheckCircle2,
   Cpu,
+  KeyRound,
   Layers,
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
+import { SUNMEDX_MODULES } from '../data/seedData';
 import { useCmms } from '../store/useCmmsStore';
 import { BrandLogo } from './BrandLogo';
 
-export const LandingAuthView: React.FC = () => {
-  const { state, signIn } = useCmms();
+export const LandingAuthView: React.FC<{
+  onOpenVendorToken?: (token: string) => void;
+}> = ({ onOpenVendorToken }) => {
+  const { state, signIn, signInWithGoogleZeroTrust, signInWithCloudflareAccess, cloudStatus } = useCmms();
   const [view, setView] = useState<'landing' | 'signin'>('landing');
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [hospitalName, setHospitalName] = useState(state.hospitalName || 'SunMedX Biomedical Services');
   const [submitting, setSubmitting] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [showVendorInput, setShowVendorInput] = useState(false);
+  const [vendorTokenInput, setVendorTokenInput] = useState('');
 
   const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,6 +42,26 @@ export const LandingAuthView: React.FC = () => {
     setSubmitting(false);
     if (!res.ok) {
       setErrorMsg(res.error || 'Unable to sign in. Check your details and try again.');
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setErrorMsg('');
+    setOauthLoading(true);
+    const res = await signInWithGoogleZeroTrust(state.activeRole || 'super_admin', hospitalName);
+    setOauthLoading(false);
+    if (!res.ok) {
+      setErrorMsg(res.error || 'Google authentication did not complete.');
+    }
+  };
+
+  const handleCloudflareSignIn = async () => {
+    setErrorMsg('');
+    setOauthLoading(true);
+    const res = await signInWithCloudflareAccess(state.activeRole || 'super_admin', hospitalName);
+    setOauthLoading(false);
+    if (!res.ok) {
+      setErrorMsg(res.error || 'Cloudflare Access verification failed.');
     }
   };
 
@@ -77,7 +104,7 @@ export const LandingAuthView: React.FC = () => {
                 Sign in to manage clinical equipment &amp; biomedical operations.
               </h1>
               <p className="text-sm text-slate-300 leading-relaxed max-w-md">
-                Access 27 integrated operational modules covering asset history cards, planned preventive maintenance, calibration certificates, safety verification, AI tools, and vendor governance.
+                Zero Trust cloud workspace unifying asset history cards, planned preventive maintenance, NABL calibration certificates, 5-Whys CAPA gates, and offline PWA sync.
               </p>
             </div>
 
@@ -92,16 +119,16 @@ export const LandingAuthView: React.FC = () => {
 
           <div className="mt-10 pt-6 border-t border-white/10 grid grid-cols-3 gap-4 text-xs">
             <div>
-              <div className="font-mono font-bold text-white text-base">27</div>
+              <div className="font-mono font-bold text-white text-base">{SUNMEDX_MODULES.length}</div>
               <div className="text-slate-400 mt-0.5">CMMS Modules</div>
             </div>
             <div>
-              <div className="font-mono font-bold text-white text-base">NABL</div>
-              <div className="text-slate-400 mt-0.5">Traceable Calibration</div>
+              <div className="font-mono font-bold text-white text-base">Zero Trust</div>
+              <div className="text-slate-400 mt-0.5">Firebase + CF Access</div>
             </div>
             <div>
-              <div className="font-mono font-bold text-white text-base">AI Ready</div>
-              <div className="text-slate-400 mt-0.5">Fleet &amp; Training AI</div>
+              <div className="font-mono font-bold text-white text-base">DPDP 2023</div>
+              <div className="text-slate-400 mt-0.5">Cloud + PWA Sync</div>
             </div>
           </div>
         </div>
@@ -112,11 +139,42 @@ export const LandingAuthView: React.FC = () => {
             <div>
               <h2 className="font-display text-2xl font-bold text-slate-900">Workspace Sign In</h2>
               <p className="text-xs text-slate-500 mt-1">
-                Enter your staff details to access the {brandName} workspace.
+                Authenticate via Cloud Zero Trust or enter your staff session details.
               </p>
             </div>
 
-            <form onSubmit={handleSignInSubmit} className="space-y-5 text-xs">
+            {/* Cloud Zero Trust Providers */}
+            <div className="space-y-2.5">
+              {cloudStatus?.cfAccessHeaderDetected && cloudStatus.cfAccessEmail && (
+                <button
+                  type="button"
+                  onClick={handleCloudflareSignIn}
+                  disabled={oauthLoading}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Continue via Cloudflare Access ({cloudStatus.cfAccessEmail})
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={oauthLoading}
+                className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 px-4 text-xs font-semibold text-slate-800 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 rounded-xl shadow-xs transition-colors cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4 text-[#0B7CB8]" />
+                {oauthLoading ? 'Verifying Google Cloud Identity...' : 'Continue with Google (Firebase Zero Trust)'}
+              </button>
+            </div>
+
+            <div className="relative flex items-center py-0.5">
+              <div className="flex-grow border-t border-slate-200" />
+              <span className="shrink mx-3 text-[11px] font-medium text-slate-400">or staff session</span>
+              <div className="flex-grow border-t border-slate-200" />
+            </div>
+
+            <form onSubmit={handleSignInSubmit} className="space-y-4 text-xs">
               <div>
                 <label htmlFor="signin-name" className="block font-semibold text-slate-700 mb-1.5">
                   Staff Name *
@@ -178,8 +236,52 @@ export const LandingAuthView: React.FC = () => {
             </form>
 
             <p className="text-[11px] text-slate-400 text-center">
-              Equipment logs remain stored locally in your browser workspace with JSON export/restore support.
+              Configured for {state.cloudConfig.provider === 'cloudflare' ? 'Cloudflare D1/KV/R2' : 'Firebase Firestore'} with offline PWA local cache.
             </p>
+
+            {onOpenVendorToken && (
+              <div className="pt-2 border-t border-slate-200/80 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setShowVendorInput((v) => !v)}
+                  className="w-full text-center font-medium text-sky-700 hover:underline cursor-pointer"
+                >
+                  {showVendorInput ? 'Hide External NABL / OEM Partner Portal' : 'External NABL / OEM Partner? Open Portal Token'}
+                </button>
+                {showVendorInput && (
+                  <div className="mt-3 flex gap-2">
+                    <input
+                      type="text"
+                      value={vendorTokenInput}
+                      onChange={(e) => setVendorTokenInput(e.target.value)}
+                      placeholder="Paste partner token or ?vendorToken= link..."
+                      className="flex-1 px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const raw = vendorTokenInput.trim();
+                        if (!raw) return;
+                        let token = raw;
+                        try {
+                          if (raw.includes('vendorToken=')) {
+                            const url = new URL(raw.startsWith('http') ? raw : `https://example.com/${raw.replace(/^\?/, '?')}`);
+                            token = url.searchParams.get('vendorToken') || raw;
+                          }
+                        } catch {
+                          const match = raw.match(/vendorToken=([^&\s]+)/);
+                          if (match?.[1]) token = decodeURIComponent(match[1]);
+                        }
+                        if (token.trim()) onOpenVendorToken(token.trim());
+                      }}
+                      className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg whitespace-nowrap cursor-pointer"
+                    >
+                      Open
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -262,12 +364,12 @@ export const LandingAuthView: React.FC = () => {
                 href="#capabilities"
                 className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 bg-white/75 backdrop-blur-md border border-white/85 hover:bg-white/90 rounded-xl transition-colors whitespace-nowrap shadow-xs"
               >
-                Explore 27 Modules
+                Explore {SUNMEDX_MODULES.length} Modules
               </a>
             </div>
             <div className="pt-4 grid grid-cols-3 gap-6 border-t border-slate-200/70 max-w-lg text-xs">
               <div>
-                <div className="font-mono font-bold text-slate-900 text-lg">27 Modules</div>
+                <div className="font-mono font-bold text-slate-900 text-lg">{SUNMEDX_MODULES.length} Modules</div>
                 <div className="text-slate-500 mt-0.5">Assets to Governance</div>
               </div>
               <div>
@@ -422,7 +524,7 @@ export const LandingAuthView: React.FC = () => {
             <span>{brandName} · {brandSubtitle}</span>
           </div>
           <div className="text-slate-400">
-            27-Module Biomedical Engineering CMMS · Digital Solutions
+            {SUNMEDX_MODULES.length}-Module Biomedical Engineering CMMS · Digital Solutions
             {isWhiteLabel && brand?.showPoweredBySunMedX ? ' · Powered by SunMedX' : ''}
           </div>
           <div>{brand?.footerText || '© 2026 SunMedX Pvt. Ltd.'}</div>

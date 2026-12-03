@@ -1,0 +1,376 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives & Identity Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'gml87518@gmail.com')
+      );
+    }
+
+    function isOrgMember(orgId) {
+      return isEmailVerified() &&
+        exists(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.active == true;
+    }
+
+    function getMemberRole(orgId) {
+      return get(/databases/$(database)/documents/organizations/$(orgId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isOrgAdmin(orgId) {
+      return isAdmin() || (
+        isOrgMember(orgId) &&
+        getMemberRole(orgId) in ['super_admin', 'hospital_admin', 'bme_admin']
+      );
+    }
+
+    function isValidRole(role) {
+      return role in ['super_admin', 'hospital_admin', 'bme_admin', 'clinical_user'];
+    }
+
+    // Validation Blueprints
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role == 'super_admin' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'organizationId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'organizationId', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isValidRole(data.role) &&
+        isValidId(data.organizationId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'hospitalName', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('hospitalName' in data) || (data.hospitalName is string && data.hospitalName.size() <= 160)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrganization(data, orgId) {
+      return data.keys().hasAll(['id', 'name', 'ownerId', 'deploymentMode', 'residencyRegion', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'ownerId', 'deploymentMode', 'residencyRegion', 'createdAt', 'updatedAt']) &&
+        data.id == orgId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        isValidId(data.ownerId) &&
+        data.deploymentMode in ['public_saas', 'private_cloud', 'on_premises'] &&
+        data.residencyRegion is string && data.residencyRegion.size() >= 2 && data.residencyRegion.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrgMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        data.uid == memberId &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        isValidRole(data.role) &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEquipment(data, equipmentId) {
+      return data.keys().hasAll(['id', 'ownerId', 'assetTag', 'name', 'criticality', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'assetTag', 'name', 'equipmentType', 'model', 'manufacturer',
+          'serialNumber', 'department', 'site', 'criticality', 'status', 'calStatus',
+          'operatingHours', 'riskScore', 'payloadJson', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == equipmentId &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.assetTag is string && data.assetTag.size() >= 1 && data.assetTag.size() <= 64 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        (!('equipmentType' in data) || (data.equipmentType is string && data.equipmentType.size() <= 120)) &&
+        (!('model' in data) || (data.model is string && data.model.size() <= 120)) &&
+        (!('manufacturer' in data) || (data.manufacturer is string && data.manufacturer.size() <= 120)) &&
+        (!('serialNumber' in data) || (data.serialNumber is string && data.serialNumber.size() <= 120)) &&
+        (!('department' in data) || (data.department is string && data.department.size() <= 120)) &&
+        (!('site' in data) || (data.site is string && data.site.size() <= 120)) &&
+        data.criticality in ['Life-Support / High Risk', 'Medium Risk', 'Low Risk'] &&
+        data.status in ['Active', 'Under Repair', 'Condemned', 'Idle'] &&
+        (!('calStatus' in data) || data.calStatus in ['Valid', 'Expiring Soon', 'Overdue']) &&
+        (!('operatingHours' in data) || (data.operatingHours is number && data.operatingHours >= 0)) &&
+        (!('riskScore' in data) || (data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100)) &&
+        (!('payloadJson' in data) || (data.payloadJson is string && data.payloadJson.size() <= 16384)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function hasValidCapaClosure(data) {
+      return data.status != 'Resolved' ||
+        !(data.equipmentCriticality in ['Life-Support / High Risk', 'Diagnostic', 'Critical']) || (
+          'fiveWhys' in data &&
+          data.fiveWhys is list &&
+          data.fiveWhys.size() == 5 &&
+          data.fiveWhys[0] is string && data.fiveWhys[0].size() >= 3 && data.fiveWhys[0].size() <= 300 &&
+          data.fiveWhys[4] is string && data.fiveWhys[4].size() >= 3 && data.fiveWhys[4].size() <= 300 &&
+          'correctiveAction' in data &&
+          data.correctiveAction is string && data.correctiveAction.size() >= 5 && data.correctiveAction.size() <= 1000 &&
+          'effectivenessVerificationDate' in data &&
+          data.effectivenessVerificationDate is string && data.effectivenessVerificationDate.size() >= 8 && data.effectivenessVerificationDate.size() <= 40
+        );
+    }
+
+    function isValidWorkOrder(data, workOrderId) {
+      return data.keys().hasAll(['id', 'ownerId', 'complaintCode', 'equipmentId', 'equipmentCriticality', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'complaintCode', 'equipmentId', 'equipmentCriticality',
+          'status', 'fiveWhys', 'correctiveAction', 'effectivenessVerificationDate',
+          'payloadJson', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == workOrderId &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.complaintCode is string && data.complaintCode.size() >= 1 && data.complaintCode.size() <= 64 &&
+        isValidId(data.equipmentId) &&
+        data.equipmentCriticality is string && data.equipmentCriticality.size() >= 1 && data.equipmentCriticality.size() <= 64 &&
+        data.status in ['Open', 'In Progress', 'Resolved'] &&
+        (!('fiveWhys' in data) || (data.fiveWhys is list && data.fiveWhys.size() <= 5 && (data.fiveWhys.size() == 0 || data.fiveWhys[0] is string))) &&
+        (!('correctiveAction' in data) || (data.correctiveAction is string && data.correctiveAction.size() <= 1000)) &&
+        (!('effectivenessVerificationDate' in data) || (data.effectivenessVerificationDate is string && data.effectivenessVerificationDate.size() <= 40)) &&
+        (!('payloadJson' in data) || (data.payloadJson is string && data.payloadJson.size() <= 16384)) &&
+        hasValidCapaClosure(data) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEntry(data, auditId) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorEmail', 'actionType', 'entityRef', 'summary', 'prevHash', 'entryHash', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'actorUid', 'actorEmail', 'actionType', 'entityRef', 'summary', 'prevHash', 'entryHash', 'createdAt']) &&
+        data.id == auditId &&
+        isValidId(data.id) &&
+        isValidId(data.actorUid) &&
+        data.actorUid == request.auth.uid &&
+        data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160 &&
+        data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 80 &&
+        data.entityRef is string && data.entityRef.size() >= 1 && data.entityRef.size() <= 160 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500 &&
+        data.prevHash is string && data.prevHash.size() >= 8 && data.prevHash.size() <= 128 &&
+        data.entryHash is string && data.entryHash.size() >= 8 && data.entryHash.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkspaceShard(data, shardId) {
+      return data.keys().hasAll(['shardId', 'updatedByUid', 'data', 'updatedAt']) &&
+        data.keys().hasOnly(['shardId', 'updatedByUid', 'data', 'updatedAt']) &&
+        data.shardId == shardId &&
+        isValidId(data.shardId) &&
+        data.updatedByUid == request.auth.uid &&
+        data.data is map &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVendorSubmission(data, submissionId) {
+      return data.keys().hasAll(['id', 'submittedByUid', 'vendorName', 'assetTag', 'certificateNo', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'submittedByUid', 'vendorName', 'assetTag', 'certificateNo', 'workOrderRef', 'summary', 'postServiceTestPassed', 'status', 'createdAt', 'updatedAt']) &&
+        data.id == submissionId &&
+        isValidId(data.id) &&
+        data.submittedByUid == request.auth.uid &&
+        data.vendorName is string && data.vendorName.size() >= 1 && data.vendorName.size() <= 160 &&
+        data.assetTag is string && data.assetTag.size() >= 1 && data.assetTag.size() <= 64 &&
+        data.certificateNo is string && data.certificateNo.size() >= 1 && data.certificateNo.size() <= 120 &&
+        (!('workOrderRef' in data) || (data.workOrderRef is string && data.workOrderRef.size() <= 80)) &&
+        (!('summary' in data) || (data.summary is string && data.summary.size() <= 1000)) &&
+        (!('postServiceTestPassed' in data) || data.postServiceTestPassed is bool) &&
+        data.status in ['Submitted', 'Verified', 'Rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Collection Rules
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(userId) && isValidAdminRecord(incoming()) && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isEmailVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserPublic(incoming(), userId) &&
+        (incoming().role == 'clinical_user' || isAdmin()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isEmailVerified() && isValidId(userId) && isValidUserPublic(incoming(), userId) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isEmailVerified() && isValidId(userId) && isValidId(docId) &&
+          (request.auth.uid == userId || isAdmin()) &&
+          isValidUserPrivate(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+      }
+    }
+
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && (isOrgMember(orgId) || isAdmin());
+      allow list: if isEmailVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isEmailVerified() && isValidId(orgId) &&
+        isValidOrganization(incoming(), orgId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orgId) && isOrgAdmin(orgId) &&
+        isValidOrganization(incoming(), orgId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'deploymentMode', 'residencyRegion', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(orgId);
+
+      match /members/{memberId} {
+        allow get: if isValidId(orgId) && isValidId(memberId) && (request.auth.uid == memberId || isOrgMember(orgId) || isAdmin());
+        allow list: if isEmailVerified() && (resource.data.uid == request.auth.uid || isAdmin());
+        allow create: if isEmailVerified() && isValidId(orgId) && isValidId(memberId) &&
+          isValidOrgMember(incoming(), memberId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isOrgAdmin(orgId) ||
+            (request.auth.uid == memberId &&
+              exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+              get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerId == request.auth.uid)
+          );
+        allow update: if isEmailVerified() && isValidId(orgId) && isValidId(memberId) &&
+          isValidOrgMember(incoming(), memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isOrgAdmin(orgId) ||
+            (request.auth.uid == memberId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+          );
+        allow delete: if isValidId(orgId) && isValidId(memberId) && isOrgAdmin(orgId);
+      }
+
+      match /equipments/{equipmentId} {
+        allow get: if isValidId(orgId) && isValidId(equipmentId) && (isOrgMember(orgId) || isAdmin());
+        allow list: if isEmailVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+        allow create: if isValidId(orgId) && isValidId(equipmentId) && (isOrgMember(orgId) || isAdmin()) &&
+          isValidEquipment(incoming(), equipmentId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(orgId) && isValidId(equipmentId) && (isOrgMember(orgId) || isAdmin()) &&
+          isValidEquipment(incoming(), equipmentId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isOrgAdmin(orgId) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['operatingHours', 'riskScore', 'status', 'payloadJson', 'updatedAt'])
+          );
+        allow delete: if isValidId(orgId) && isValidId(equipmentId) && isOrgAdmin(orgId);
+      }
+
+      match /workOrders/{workOrderId} {
+        allow get: if isValidId(orgId) && isValidId(workOrderId) && (isOrgMember(orgId) || isAdmin());
+        allow list: if isEmailVerified() && (resource.data.ownerId == request.auth.uid || isAdmin());
+        allow create: if isValidId(orgId) && isValidId(workOrderId) && (isOrgMember(orgId) || isAdmin()) &&
+          isValidWorkOrder(incoming(), workOrderId) &&
+          incoming().ownerId == request.auth.uid &&
+          exists(/databases/$(database)/documents/organizations/$(orgId)/equipments/$(incoming().equipmentId)) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(orgId) && isValidId(workOrderId) && (isOrgMember(orgId) || isAdmin()) &&
+          isValidWorkOrder(incoming(), workOrderId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().equipmentId == existing().equipmentId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (existing().status != 'Resolved' || isAdmin()) && (
+            isOrgAdmin(orgId) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fiveWhys', 'correctiveAction', 'effectivenessVerificationDate', 'payloadJson', 'updatedAt'])
+          );
+        allow delete: if isValidId(orgId) && isValidId(workOrderId) && isOrgAdmin(orgId);
+      }
+
+      match /auditLogs/{auditId} {
+        allow get: if isValidId(orgId) && isValidId(auditId) && (isOrgMember(orgId) || isAdmin());
+        allow list: if isEmailVerified() && (resource.data.actorUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(orgId) && isValidId(auditId) && (isOrgMember(orgId) || isAdmin()) &&
+          isValidAuditEntry(incoming(), auditId) &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /workspaceShards/{shardId} {
+        allow get: if isValidId(orgId) && isValidId(shardId) && (isOrgMember(orgId) || isAdmin());
+        allow list: if isEmailVerified() && (resource.data.updatedByUid == request.auth.uid || isAdmin());
+        allow create, update: if isValidId(orgId) && isValidId(shardId) && (isOrgMember(orgId) || isAdmin()) &&
+          isValidWorkspaceShard(incoming(), shardId) &&
+          incoming().updatedAt == request.time;
+        allow delete: if isAdmin() && isValidId(orgId) && isValidId(shardId);
+      }
+
+      match /vendorSubmissions/{submissionId} {
+        allow get: if isValidId(orgId) && isValidId(submissionId) && (isOrgMember(orgId) || isAdmin());
+        allow list: if isEmailVerified() && (resource.data.submittedByUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(orgId) && isValidId(submissionId) && (isOrgMember(orgId) || isAdmin()) &&
+          isValidVendorSubmission(incoming(), submissionId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(orgId) && isValidId(submissionId) && isOrgAdmin(orgId) &&
+          isValidVendorSubmission(incoming(), submissionId) &&
+          incoming().submittedByUid == existing().submittedByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'summary', 'updatedAt']);
+        allow delete: if isValidId(orgId) && isValidId(submissionId) && isOrgAdmin(orgId);
+      }
+    }
+  }
+}

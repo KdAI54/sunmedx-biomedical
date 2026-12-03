@@ -1,19 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
   Archive,
   BarChart3,
   BookOpen,
-  Bot,
   Boxes,
   CheckSquare,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
-  Clock,
-  Cpu,
+  Cloud,
   Database,
   FileSpreadsheet,
   FileText,
@@ -25,6 +23,7 @@ import {
   LogOut,
   Menu,
   PackagePlus,
+  QrCode,
   Settings,
   ShieldCheck,
   ShoppingCart,
@@ -39,7 +38,8 @@ import { SUNMEDX_MODULES } from '../data/seedData';
 import { getModuleLabel, useCmms } from '../store/useCmmsStore';
 import { AccessRole, ModuleId, NavGroup } from '../types/cmms';
 import { BrandLogo } from './BrandLogo';
-import { ComingSoonFeature } from './ComingSoonFlashModal';
+import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
+import { QrPointOfWorkModal } from './QrPointOfWorkModal';
 
 const GROUP_ORDER: NavGroup[] = [
   'Overview',
@@ -71,7 +71,6 @@ const MODULE_ICONS: Record<ModuleId, React.ReactNode> = {
   approvals: <CheckSquare className="w-[18px] h-[18px] shrink-0" />,
   escalation: <HeartPulse className="w-[18px] h-[18px] shrink-0" />,
   predictive: <BarChart3 className="w-[18px] h-[18px] shrink-0" />,
-  agentlog: <Cpu className="w-[18px] h-[18px] shrink-0" />,
   roi: <FileSpreadsheet className="w-[18px] h-[18px] shrink-0" />,
   reports: <BookOpen className="w-[18px] h-[18px] shrink-0" />,
   records: <Archive className="w-[18px] h-[18px] shrink-0" />,
@@ -79,7 +78,6 @@ const MODULE_ICONS: Record<ModuleId, React.ReactNode> = {
   compliance: <ShieldCheck className="w-[18px] h-[18px] shrink-0" />,
   training: <GraduationCap className="w-[18px] h-[18px] shrink-0" />,
   stafftraining: <UserCheck className="w-[18px] h-[18px] shrink-0" />,
-  servicebot: <Bot className="w-[18px] h-[18px] shrink-0" />,
   help: <HelpCircle className="w-[18px] h-[18px] shrink-0" />,
   master: <Database className="w-[18px] h-[18px] shrink-0" />,
   settings: <Settings className="w-[18px] h-[18px] shrink-0" />,
@@ -87,12 +85,33 @@ const MODULE_ICONS: Record<ModuleId, React.ReactNode> = {
 
 export const Layout: React.FC<{
   children: React.ReactNode;
-  onTriggerComingSoon?: (feature: ComingSoonFeature) => void;
-}> = ({ children, onTriggerComingSoon }) => {
-  const { state, currentUser, signOut, activeModule, setActiveModule, allowedModules, setActiveRole } = useCmms();
+}> = ({ children }) => {
+  const {
+    state,
+    currentUser,
+    signOut,
+    activeModule,
+    setActiveModule,
+    allowedModules,
+    setActiveRole,
+    activeSite,
+    setActiveSite,
+    flushOfflineQueue,
+  } = useCmms();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [initialAssetTag, setInitialAssetTag] = useState('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const assetParam = new URLSearchParams(window.location.search).get('asset');
+    if (assetParam && assetParam.trim()) {
+      setInitialAssetTag(assetParam.trim());
+      setQrOpen(true);
+    }
+  }, []);
 
   const activeRoleObj = state.roleSettings.find((r) => r.role === state.activeRole);
   const avatarInitial = (currentUser?.name?.[0] ?? activeRoleObj?.label[0] ?? 'S').toUpperCase();
@@ -178,9 +197,6 @@ export const Layout: React.FC<{
                         onClick={() => {
                           setActiveModule(item.id);
                           setMobileMenuOpen(false);
-                          if ((item.id === 'agentlog' || item.id === 'equipmentsop') && onTriggerComingSoon) {
-                            onTriggerComingSoon(item.id);
-                          }
                         }}
                         title={isCollapsed ? item.label : undefined}
                         className={`relative w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-150 ${
@@ -191,17 +207,6 @@ export const Layout: React.FC<{
                       >
                         {MODULE_ICONS[item.id]}
                         {!isCollapsed && <span className="truncate">{item.label}</span>}
-                        {!isCollapsed && item.isNew && item.id === 'predictive' && (
-                          <span className="ml-auto text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 leading-none shrink-0 animate-pulse ring-2 ring-amber-300/60">
-                            NEW
-                          </span>
-                        )}
-                        {!isCollapsed && item.comingSoon && (
-                          <span className="ml-auto inline-flex items-center gap-0.5 text-[8px] font-bold px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 leading-none shrink-0 whitespace-nowrap">
-                            <Clock className="w-2.5 h-2.5" />
-                            COMING SOON
-                          </span>
-                        )}
                       </button>
                     );
                   })}
@@ -280,7 +285,52 @@ export const Layout: React.FC<{
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            {state.sites.length > 0 && (
+              <select
+                aria-label="Filter active site"
+                value={activeSite}
+                onChange={(e) => setActiveSite(e.target.value)}
+                className="hidden md:block px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white/80 border border-slate-200 rounded-lg focus:outline-none focus:border-[#0B7CB8]"
+              >
+                <option value="ALL">All Hospital Sites</option>
+                {state.sites.map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setQrOpen(true)}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white/85 hover:bg-white text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+              title="Open Point-of-Work QR Asset Triage"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#0B7CB8]" />
+              <span className="hidden sm:inline">QR Triage</span>
+            </button>
+
+            {allowedModules.has('settings') && (
+              <button
+                type="button"
+                onClick={() => setActiveModule('settings')}
+                className="hidden xl:inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white/80 hover:bg-white text-[11px] font-medium text-slate-600 transition-colors cursor-pointer"
+                title="Configure Cloud Provider (Firebase Firestore vs Cloudflare D1/KV/R2)"
+              >
+                <Cloud className="w-3.5 h-3.5 text-[#0B7CB8]" />
+                {state.cloudConfig.provider === 'firebase'
+                  ? 'Firebase Cloud'
+                  : state.cloudConfig.provider === 'cloudflare'
+                    ? 'Cloudflare Edge'
+                    : 'Local Mode'}
+                {state.offlineQueue.length > 0 ? ` · ${state.offlineQueue.length} Pending` : ' · Synced'}
+              </button>
+            )}
+
+            <PWAInstallButton compact />
+
             <div className="relative">
               <button
                 onClick={() => setRoleMenuOpen((o) => !o)}
@@ -308,24 +358,36 @@ export const Layout: React.FC<{
                       <div className="text-[11px] text-slate-500 truncate">{currentUser.email}</div>
                     </div>
                   )}
-                  <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 border-b border-slate-100">
-                    Switch Access Level
-                  </div>
-                  {state.roleSettings.map((rs) => (
-                    <button
-                      key={rs.role}
-                      onClick={() => {
-                        setActiveRole(rs.role as AccessRole);
-                        setRoleMenuOpen(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 transition-colors cursor-pointer ${
-                        state.activeRole === rs.role ? 'font-semibold text-sky-700 bg-sky-50/70' : 'text-slate-700'
-                      }`}
-                    >
-                      <div>{rs.label}</div>
-                      <div className="text-[11px] text-slate-500 truncate">{rs.description}</div>
-                    </button>
-                  ))}
+                  {currentUser?.role === 'super_admin' ? (
+                    <>
+                      <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 border-b border-slate-100">
+                        Switch Access Level
+                      </div>
+                      {state.roleSettings.map((rs) => (
+                        <button
+                          key={rs.role}
+                          onClick={() => {
+                            setActiveRole(rs.role as AccessRole);
+                            setRoleMenuOpen(false);
+                          }}
+                          className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 transition-colors cursor-pointer ${
+                            state.activeRole === rs.role ? 'font-semibold text-sky-700 bg-sky-50/70' : 'text-slate-700'
+                          }`}
+                        >
+                          <div>{rs.label}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{rs.description}</div>
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    <div className="px-3 py-2 border-b border-slate-100 text-xs">
+                      <div className="text-[11px] font-semibold text-slate-400">Active Access Level</div>
+                      <div className="font-semibold text-sky-700 mt-0.5">{activeRoleObj?.label}</div>
+                      {activeRoleObj?.description && (
+                        <div className="text-[11px] text-slate-500 truncate">{activeRoleObj.description}</div>
+                      )}
+                    </div>
+                  )}
                   <div className="border-t border-slate-100 mt-1 pt-1">
                     {allowedModules.has('settings') && (
                       <button
@@ -366,6 +428,18 @@ export const Layout: React.FC<{
           </div>
         </main>
       </div>
+
+      <QrPointOfWorkModal
+        open={qrOpen}
+        onClose={() => setQrOpen(false)}
+        initialTag={initialAssetTag}
+      />
+      <OfflineIndicator
+        pendingCount={state.offlineQueue.length}
+        onFlushSync={() => {
+          flushOfflineQueue();
+        }}
+      />
     </div>
   );
 };

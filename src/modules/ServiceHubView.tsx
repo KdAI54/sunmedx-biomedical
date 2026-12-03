@@ -1,21 +1,52 @@
-import React, { useState } from 'react';
-import { Activity, CheckCircle2, ClipboardCheck, FileText, Plus, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Activity, CheckCircle2, ClipboardCheck, Copy, Download, FileText, KeyRound, Lock, Paperclip, Plus, ShieldCheck, UploadCloud } from 'lucide-react';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { useCmms } from '../store/useCmmsStore';
 import { DailyChecklistEntry } from '../types/cmms';
 
 export const ServiceHubView: React.FC = () => {
-  const { state, addDailyChecklist, countersignWeeklyChecklist, addAmcRecord, addVendorServiceVisit, openEhcModal } =
-    useCmms();
-  const [activeTab, setActiveTab] = useState<'daily' | 'amc' | 'lifecycle'>('daily');
+  const {
+    state,
+    authToken,
+    focusedEquipmentId,
+    addDailyChecklist,
+    countersignWeeklyChecklist,
+    addAmcRecord,
+    addVendorServiceVisit,
+    submitVendorPortalReport,
+    verifyVendorSubmission,
+    uploadCloudAttachment,
+    createVendorPortalToken,
+    openEhcModal,
+  } = useCmms();
+  const [activeTab, setActiveTab] = useState<'daily' | 'amc' | 'vendor_portal' | 'lifecycle'>('daily');
   const [showCheckForm, setShowCheckForm] = useState(false);
   const [showVisitFormId, setShowVisitFormId] = useState<string | null>(null);
   const [showAmcForm, setShowAmcForm] = useState(false);
+  const [vpForm, setVpForm] = useState({
+    vendorName: state.vendors[0]?.name ?? '',
+    assetTag: state.equipments[0]?.assetTag ?? '',
+    workOrderRef: '',
+    certificateNo: '',
+    summary: '',
+    postServiceTestPassed: true,
+  });
+  const [vpFile, setVpFile] = useState<File | null>(null);
+  const [vpSubmitting, setVpSubmitting] = useState(false);
+  const [vpNotice, setVpNotice] = useState('');
+  const [vpError, setVpError] = useState('');
+  const [tokenVendor, setTokenVendor] = useState(state.vendors[0]?.name ?? '');
+  const [tokenAssetTag, setTokenAssetTag] = useState(state.equipments[0]?.assetTag ?? '');
+  const [tokenWorkOrderRef, setTokenWorkOrderRef] = useState('');
+  const [tokenResult, setTokenResult] = useState<{ url: string; expiresAt?: string } | null>(null);
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const [tokenError, setTokenError] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const activeEquipments = state.equipments.filter((v) => v.status !== 'Condemned');
 
   const [chkForm, setChkForm] = useState({
-    equipmentId: activeEquipments[0]?.id ?? '',
+    equipmentId: focusedEquipmentId || activeEquipments[0]?.id || '',
     shift: 'Morning' as 'Morning' | 'Evening' | 'Night',
     powerAndBattery: true,
     alarmsAndIndicators: true,
@@ -26,6 +57,15 @@ export const ServiceHubView: React.FC = () => {
     staffRole: 'Registered Nurse' as DailyChecklistEntry['staffRole'],
     staffRegNo: '',
   });
+
+  useEffect(() => {
+    if (!focusedEquipmentId) return;
+    const eq = state.equipments.find((item) => item.id === focusedEquipmentId);
+    if (!eq) return;
+    setChkForm((prev) => ({ ...prev, equipmentId: eq.id }));
+    setVpForm((prev) => ({ ...prev, assetTag: eq.assetTag }));
+    setTokenAssetTag(eq.assetTag);
+  }, [focusedEquipmentId, state.equipments]);
 
   const [visitForm, setVisitForm] = useState({
     engineerName: '',
@@ -132,12 +172,81 @@ export const ServiceHubView: React.FC = () => {
     setAmcForm((f) => ({ ...f, contractCode: '', vendorNameInput: '', annualCost: 0 }));
   };
 
+  const handleVendorPortalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVpNotice('');
+    setVpError('');
+    setVpSubmitting(true);
+    let attachmentKey: string | undefined;
+    let attachmentName: string | undefined;
+    if (vpFile) {
+      const up = await uploadCloudAttachment(vpFile);
+      if (!up.ok) {
+        setVpSubmitting(false);
+        setVpError(up.error || 'Certificate file upload failed.');
+        return;
+      }
+      attachmentKey = up.objectKey;
+      attachmentName = up.fileName || vpFile.name;
+    }
+    const res = await submitVendorPortalReport({
+      ...vpForm,
+      attachmentKey,
+      attachmentName,
+    });
+    setVpSubmitting(false);
+    if (!res.ok) {
+      setVpError(res.error || 'Vendor submission failed.');
+      return;
+    }
+    setVpNotice(`Submitted ${vpForm.certificateNo} for ${vpForm.assetTag} to BME Verification queue.`);
+    setVpFile(null);
+    setVpForm((prev) => ({ ...prev, workOrderRef: '', certificateNo: '', summary: '' }));
+  };
+
+  const handleMintVendorToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTokenError('');
+    setTokenResult(null);
+    setTokenBusy(true);
+    const res = await createVendorPortalToken({
+      vendorName: tokenVendor.trim() || 'Authorized NABL Lab',
+      allowedAssetTag: tokenAssetTag.trim(),
+      workOrderRef: tokenWorkOrderRef.trim(),
+      validHours: 72,
+    });
+    setTokenBusy(false);
+    if (!res.ok || !res.url) {
+      setTokenError(res.error || 'Unable to generate external vendor portal link.');
+      return;
+    }
+    setTokenResult({ url: res.url, expiresAt: res.expiresAt });
+  };
+
+  const handleDownloadVendorAttachment = async (objectKey: string, fileName?: string) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
+      const res = await fetch(`/api/cloud/r2-object?key=${encodeURIComponent(objectKey)}`, { headers });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName || 'vendor-certificate';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore transient download errors
+    }
+  };
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs text-slate-500">
-            Daily Pre-Use Shift Checklists, AMC/CMC Vendor Contracts & Equipment Lifecycle
+            Daily Pre-Use Checklists, AMC/CMC Contracts, Sandboxed Vendor Deliverables &amp; Lifecycle
           </p>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">
             Biomedical Service Hub
@@ -155,13 +264,19 @@ export const ServiceHubView: React.FC = () => {
             },
             {
               id: 'amc',
-              label: 'AMC/CMC Vendor Records',
+              label: 'AMC/CMC Contracts',
               count: state.amcRecords.length,
               icon: <ShieldCheck className="w-3.5 h-3.5" />,
             },
             {
+              id: 'vendor_portal',
+              label: 'Vendor Portal',
+              count: state.vendorSubmissions.length,
+              icon: <UploadCloud className="w-3.5 h-3.5" />,
+            },
+            {
               id: 'lifecycle',
-              label: 'Equipment Lifecycle',
+              label: 'Lifecycle',
               count: state.equipments.length,
               icon: <Activity className="w-3.5 h-3.5" />,
             },
@@ -592,7 +707,246 @@ export const ServiceHubView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: LIFECYCLE */}
+      {/* TAB 3: SANDBOXED EXTERNAL VENDOR & NABL LAB PORTAL */}
+      {activeTab === 'vendor_portal' && (
+        <div className="space-y-6">
+          <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-[#0B7CB8]" />
+                  Sandboxed External OEM / NABL Lab Deliverable Portal
+                </h3>
+                <p className="text-slate-500 mt-0.5">
+                  External partners submit calibration certificates and field service reports into a sandboxed queue — records enter the Equipment History Card only after BME Admin sign-off.
+                </p>
+              </div>
+              <span className="font-mono text-slate-500 shrink-0">Zero Trust Scoped</span>
+            </div>
+
+            <form onSubmit={handleVendorPortalSubmit} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <input
+                required
+                placeholder="Vendor / NABL Lab Name *"
+                value={vpForm.vendorName}
+                onChange={(e) => setVpForm({ ...vpForm, vendorName: e.target.value })}
+                className="px-3 py-2 border border-slate-200 rounded-lg"
+              />
+              <input
+                required
+                placeholder="Asset Tag (e.g. SMX-ICU-001) *"
+                value={vpForm.assetTag}
+                onChange={(e) => setVpForm({ ...vpForm, assetTag: e.target.value })}
+                className="px-3 py-2 border border-slate-200 rounded-lg font-mono"
+              />
+              <input
+                required
+                placeholder="NABL / OEM Certificate No *"
+                value={vpForm.certificateNo}
+                onChange={(e) => setVpForm({ ...vpForm, certificateNo: e.target.value })}
+                className="px-3 py-2 border border-slate-200 rounded-lg font-mono"
+              />
+              <input
+                placeholder="Work Order / PO Ref (Optional)"
+                value={vpForm.workOrderRef}
+                onChange={(e) => setVpForm({ ...vpForm, workOrderRef: e.target.value })}
+                className="px-3 py-2 border border-slate-200 rounded-lg font-mono"
+              />
+              <input
+                required
+                placeholder="Service summary, replaced spares & calibration delta *"
+                value={vpForm.summary}
+                onChange={(e) => setVpForm({ ...vpForm, summary: e.target.value })}
+                className="px-3 py-2 border border-slate-200 rounded-lg sm:col-span-2"
+              />
+              <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={vpForm.postServiceTestPassed}
+                      onChange={(e) => setVpForm({ ...vpForm, postServiceTestPassed: e.target.checked })}
+                    />
+                    Post-service performance &amp; safety check passed per IEC 60601-1
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer">
+                    <Paperclip className="w-3.5 h-3.5 text-[#0B7CB8]" />
+                    <span>{vpFile ? vpFile.name : 'Attach NABL PDF / Photo'}</span>
+                    <input
+                      type="file"
+                      accept=".pdf,image/*,.csv"
+                      onChange={(e) => setVpFile(e.target.files?.[0] || null)}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  disabled={vpSubmitting}
+                  className="px-4 py-2 bg-[#0B7CB8] hover:bg-[#09699C] disabled:opacity-60 text-white font-semibold rounded-lg cursor-pointer"
+                >
+                  {vpSubmitting ? 'Uploading Deliverable...' : 'Submit Deliverable to Verification Queue'}
+                </button>
+              </div>
+            </form>
+
+            {vpError && <div className="text-red-700 font-medium">{vpError}</div>}
+            {vpNotice && <div className="text-emerald-700 font-semibold">{vpNotice}</div>}
+          </div>
+
+          {state.activeRole !== 'clinical_user' && (
+            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 text-xs">
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-[#0B7CB8]" />
+                  Generate Scoped External Vendor Link (72h Zero Trust Token)
+                </h4>
+                <p className="text-slate-500 mt-0.5">
+                  Issue an isolated link restricted to one asset tag so external NABL labs or OEM service engineers can upload certificates without staff workspace access.
+                </p>
+              </div>
+              <form onSubmit={handleMintVendorToken} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                <input
+                  required
+                  placeholder="NABL Lab / OEM Vendor *"
+                  value={tokenVendor}
+                  onChange={(e) => setTokenVendor(e.target.value)}
+                  className="px-3 py-2 border border-slate-200 rounded-lg"
+                />
+                <input
+                  required
+                  placeholder="Allowed Asset Tag *"
+                  value={tokenAssetTag}
+                  onChange={(e) => setTokenAssetTag(e.target.value)}
+                  className="px-3 py-2 border border-slate-200 rounded-lg font-mono"
+                />
+                <input
+                  placeholder="Work Order / PO Ref"
+                  value={tokenWorkOrderRef}
+                  onChange={(e) => setTokenWorkOrderRef(e.target.value)}
+                  className="px-3 py-2 border border-slate-200 rounded-lg font-mono"
+                />
+                <button
+                  type="submit"
+                  disabled={tokenBusy}
+                  className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold rounded-lg cursor-pointer"
+                >
+                  {tokenBusy ? 'Minting Token...' : 'Create External Partner Link'}
+                </button>
+              </form>
+              {tokenError && <div className="text-red-700 font-medium">{tokenError}</div>}
+              {tokenResult && (
+                <div className="p-3.5 rounded-lg border border-sky-200 bg-sky-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900">
+                      Scoped Portal URL {tokenResult.expiresAt ? `(Expires ${tokenResult.expiresAt.slice(0, 16).replace('T', ' ')})` : ''}
+                    </div>
+                    <div className="font-mono text-[11px] text-sky-900 truncate mt-0.5">{tokenResult.url}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(tokenResult.url);
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-sky-200 text-sky-800 font-semibold shrink-0 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {copiedLink ? 'Copied' : 'Copy Link'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {state.vendorSubmissions.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
+              No external vendor deliverables queued yet.
+            </div>
+          ) : (
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="py-3 px-4 font-semibold">Submitted</th>
+                      <th className="py-3 px-4 font-semibold">Vendor</th>
+                      <th className="py-3 px-4 font-semibold">Asset &amp; Cert</th>
+                      <th className="py-3 px-4 font-semibold">Summary</th>
+                      <th className="py-3 px-4 font-semibold">Status</th>
+                      <th className="py-3 px-4 font-semibold text-right">BME Verification</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {state.vendorSubmissions.map((sub) => (
+                      <tr key={sub.id}>
+                        <td className="py-3 px-4 font-mono text-slate-500 whitespace-nowrap">
+                          {sub.submittedAt.slice(0, 10)}
+                        </td>
+                        <td className="py-3 px-4 font-medium text-slate-900">{sub.vendorName}</td>
+                        <td className="py-3 px-4 font-mono">
+                          <div className="font-semibold text-slate-900">{sub.assetTag}</div>
+                          <div className="text-[11px] text-slate-500">{sub.certificateNo}</div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-700 max-w-md">
+                          <div>{sub.summary}</div>
+                          {sub.attachmentKey && (
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadVendorAttachment(sub.attachmentKey!, sub.attachmentName)}
+                              className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                            >
+                              <Paperclip className="w-3 h-3" />
+                              <span>{sub.attachmentName || 'Certificate Attachment'}</span>
+                              <Download className="w-3 h-3" />
+                            </button>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-semibold">
+                          <span
+                            className={
+                              sub.status === 'Verified into EHC'
+                                ? 'text-emerald-700'
+                                : sub.status === 'Rejected'
+                                  ? 'text-red-700'
+                                  : 'text-amber-700'
+                            }
+                          >
+                            {sub.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          {sub.status === 'Pending BME Verification' && (
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => verifyVendorSubmission(sub.id, true)}
+                                className="px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold cursor-pointer"
+                              >
+                                Verify into EHC
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => verifyVendorSubmission(sub.id, false)}
+                                className="px-2.5 py-1 rounded bg-red-50 hover:bg-red-100 text-red-700 font-semibold cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: LIFECYCLE */}
       {activeTab === 'lifecycle' && (
         state.equipments.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-xl p-12 text-center text-xs text-slate-500">

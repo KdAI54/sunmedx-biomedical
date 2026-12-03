@@ -1,13 +1,25 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileCheck2, Plus } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileCheck2, Lock, Paperclip, Plus, ShieldCheck } from 'lucide-react';
 import { useCmms } from '../store/useCmmsStore';
 
 export const ComplaintsView: React.FC = () => {
-  const { state, addBreakdown, resolveBreakdown, getEquipmentMtbf, openEhcModal } = useCmms();
+  const {
+    state,
+    authToken,
+    addBreakdown,
+    closeWorkOrderWithCapa,
+    markCapaEffectivenessVerified,
+    getEquipmentMtbf,
+    openEhcModal,
+  } = useCmms();
   const [showNew, setShowNew] = useState(false);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [capaError, setCapaError] = useState('');
+  const [capaSubmitting, setCapaSubmitting] = useState(false);
 
   const activeEquipments = state.equipments.filter((v) => v.status !== 'Condemned');
+
+  const defaultEffDate = new Date(Date.now() + 30 * 86400 * 1000).toISOString().slice(0, 10);
 
   const [newForm, setNewForm] = useState({
     equipmentId: activeEquipments[0]?.id ?? '',
@@ -25,9 +37,15 @@ export const ComplaintsView: React.FC = () => {
     downtimeHours: 1.5,
     rcaSummary: '',
     correctiveAction: '',
-    verificationTestResult: 'Post-repair functional & safety verification PASS',
+    verificationTestResult: 'Post-repair functional & IEC 60601-1 safety verification PASS',
     engineerName: '',
     engineerEmpId: '',
+    why1: '',
+    why2: '',
+    why3: '',
+    why4: '',
+    why5: '',
+    effectivenessVerificationDate: defaultEffDate,
   });
 
   const handleLogBreakdown = (e: React.FormEvent) => {
@@ -67,10 +85,38 @@ export const ComplaintsView: React.FC = () => {
     setNewForm((f) => ({ ...f, natureOfFault: '', partName: '', partNumber: '', partCost: 0 }));
   };
 
-  const handleResolveSubmit = (e: React.FormEvent, id: string) => {
+  const handleDownloadAttachment = async (objectKey: string, fileName?: string) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
+      const res = await fetch(`/api/cloud/r2-object?key=${encodeURIComponent(objectKey)}`, { headers });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName || 'fault-evidence';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore transient download failures
+    }
+  };
+
+  const handleResolveSubmit = async (e: React.FormEvent, id: string) => {
     e.preventDefault();
+    setCapaError('');
     const nowIso = new Date().toISOString().slice(0, 16);
-    resolveBreakdown(id, {
+    const fiveWhys = [resolveForm.why1, resolveForm.why2, resolveForm.why3, resolveForm.why4, resolveForm.why5]
+      .map((w) => w.trim())
+      .filter((w) => w.length >= 3);
+    if (fiveWhys.length < 5) {
+      setCapaError('Complete all 5 Whys (minimum 3 characters each) before closing this work order.');
+      return;
+    }
+    setCapaSubmitting(true);
+
+    const result = await closeWorkOrderWithCapa(id, {
       downtimeEnd: nowIso,
       downtimeHours: resolveForm.downtimeHours,
       rcaSummary: resolveForm.rcaSummary,
@@ -79,8 +125,27 @@ export const ComplaintsView: React.FC = () => {
       verificationTestResult: resolveForm.verificationTestResult,
       engineerName: resolveForm.engineerName,
       engineerEmpId: resolveForm.engineerEmpId,
+      fiveWhys,
+      effectivenessVerificationDate: resolveForm.effectivenessVerificationDate,
     });
+    setCapaSubmitting(false);
+
+    if (!result.ok) {
+      setCapaError(result.error || 'CAPA closure validation failed.');
+      return;
+    }
+
     setResolvingId(null);
+    setResolveForm((prev) => ({
+      ...prev,
+      rcaSummary: '',
+      correctiveAction: '',
+      why1: '',
+      why2: '',
+      why3: '',
+      why4: '',
+      why5: '',
+    }));
   };
 
   return (
@@ -329,12 +394,72 @@ export const ComplaintsView: React.FC = () => {
                     <div className="font-mono text-[11px] text-slate-500 mt-0.5">
                       Signed: {b.engineerName} ({b.engineerEmpId})
                     </div>
+                    {b.attachmentKey && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadAttachment(b.attachmentKey!, b.attachmentName)}
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                      >
+                        <Paperclip className="w-3 h-3" />
+                        <span>{b.attachmentName || 'Evidence'}</span>
+                        <Download className="w-3 h-3" />
+                      </button>
+                    )}
+                    {b.auditHash && (
+                      <div className="font-mono text-[10px] text-emerald-700 mt-1 flex items-center gap-1" title={b.auditHash}>
+                        <Lock className="w-3 h-3 shrink-0" />
+                        SHA-256: {b.auditHash.slice(0, 14)}...
+                      </div>
+                    )}
                   </div>
                 </div>
 
+                {b.status === 'Resolved' && ((b.fiveWhys && b.fiveWhys.length > 0) || b.effectivenessVerificationDate) && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="font-semibold text-slate-800 flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#0B7CB8]" />
+                        CAPA 5-Whys Chain ({b.fiveWhys?.length || 0} steps)
+                        {b.effectivenessVerificationDate ? ` · Effectiveness Due ${b.effectivenessVerificationDate}` : ''}
+                      </div>
+                      {b.fiveWhys && b.fiveWhys.length > 0 && (
+                        <div className="text-[11px] text-slate-600">
+                          {b.fiveWhys.map((w, idx) => `${idx + 1}) ${w}`).join(' → ')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="shrink-0">
+                      {b.effectivenessStatus === 'Verified Effective' ? (
+                        <span className="text-emerald-700 font-semibold inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Effectiveness Verified
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => markCapaEffectivenessVerified(b.id)}
+                          className="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 font-semibold cursor-pointer"
+                        >
+                          Verify 30-Day Effectiveness
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {resolvingId === b.id && (
-                  <form onSubmit={(e) => handleResolveSubmit(e, b.id)} className="border-t border-slate-200 pt-4 mt-2 space-y-3 bg-slate-50/70 p-4 rounded-lg">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <form onSubmit={(e) => handleResolveSubmit(e, b.id)} className="border-t border-slate-200 pt-4 mt-2 space-y-4 bg-slate-50/70 p-4 rounded-lg">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-[#0B7CB8]" />
+                        Enforced 5-Whys CAPA &amp; Effectiveness Closure Gate
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-500">
+                        All 5 Whys + 30-day Verification required for Life-Support / High-Risk / Diagnostic assets
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                       <input
                         type="number"
                         step="0.5"
@@ -346,48 +471,110 @@ export const ComplaintsView: React.FC = () => {
                       />
                       <input
                         required
-                        placeholder="Engineer Name"
+                        placeholder="Engineer Name *"
                         value={resolveForm.engineerName}
                         onChange={(e) => setResolveForm({ ...resolveForm, engineerName: e.target.value })}
                         className="px-3 py-2 bg-white border border-slate-200 rounded-lg"
                       />
                       <input
                         required
-                        placeholder="Employee ID"
+                        placeholder="Employee ID *"
                         value={resolveForm.engineerEmpId}
                         onChange={(e) => setResolveForm({ ...resolveForm, engineerEmpId: e.target.value })}
                         className="px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono"
                       />
+                      <div>
+                        <input
+                          type="date"
+                          required
+                          title="30-Day Effectiveness Verification Date"
+                          value={resolveForm.effectivenessVerificationDate}
+                          onChange={(e) =>
+                            setResolveForm({ ...resolveForm, effectivenessVerificationDate: e.target.value })
+                          }
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono"
+                        />
+                      </div>
                     </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <input
                         required
-                        placeholder="Root Cause Analysis (RCA)"
+                        placeholder="Root Cause Summary (RCA) *"
                         value={resolveForm.rcaSummary}
                         onChange={(e) => setResolveForm({ ...resolveForm, rcaSummary: e.target.value })}
                         className="px-3 py-2 bg-white border border-slate-200 rounded-lg"
                       />
                       <input
                         required
-                        placeholder="Corrective Action Taken"
+                        placeholder="Corrective Action Taken *"
                         value={resolveForm.correctiveAction}
                         onChange={(e) => setResolveForm({ ...resolveForm, correctiveAction: e.target.value })}
                         className="px-3 py-2 bg-white border border-slate-200 rounded-lg"
                       />
                       <input
                         required
-                        placeholder="Post-repair Verification Test Result"
+                        placeholder="Post-repair Verification Test Result *"
                         value={resolveForm.verificationTestResult}
                         onChange={(e) => setResolveForm({ ...resolveForm, verificationTestResult: e.target.value })}
                         className="px-3 py-2 bg-white border border-slate-200 rounded-lg"
                       />
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                      <input
+                        required
+                        placeholder="Why 1 (Symptom cause) *"
+                        value={resolveForm.why1}
+                        onChange={(e) => setResolveForm({ ...resolveForm, why1: e.target.value })}
+                        className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
+                      />
+                      <input
+                        required
+                        placeholder="Why 2 (Direct mechanism) *"
+                        value={resolveForm.why2}
+                        onChange={(e) => setResolveForm({ ...resolveForm, why2: e.target.value })}
+                        className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
+                      />
+                      <input
+                        required
+                        placeholder="Why 3 (Systemic factor) *"
+                        value={resolveForm.why3}
+                        onChange={(e) => setResolveForm({ ...resolveForm, why3: e.target.value })}
+                        className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
+                      />
+                      <input
+                        required
+                        placeholder="Why 4 (Process gap) *"
+                        value={resolveForm.why4}
+                        onChange={(e) => setResolveForm({ ...resolveForm, why4: e.target.value })}
+                        className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
+                      />
+                      <input
+                        required
+                        placeholder="Why 5 (Root CAPA) *"
+                        value={resolveForm.why5}
+                        onChange={(e) => setResolveForm({ ...resolveForm, why5: e.target.value })}
+                        className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg"
+                      />
+                    </div>
+
+                    {capaError && (
+                      <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 font-medium">
+                        {capaError}
+                      </div>
+                    )}
+
                     <div className="flex justify-end gap-2">
-                      <button type="button" onClick={() => setResolvingId(null)} className="px-3 py-1.5 text-slate-600">
+                      <button type="button" onClick={() => setResolvingId(null)} className="px-3 py-1.5 text-slate-600 cursor-pointer">
                         Cancel
                       </button>
-                      <button type="submit" className="px-4 py-1.5 bg-emerald-700 text-white font-semibold rounded-lg">
-                        Sign Off & Return to Service
+                      <button
+                        type="submit"
+                        disabled={capaSubmitting}
+                        className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-semibold rounded-lg cursor-pointer"
+                      >
+                        {capaSubmitting ? 'Verifying CAPA Gate...' : 'Verify CAPA & Return to Service'}
                       </button>
                     </div>
                   </form>

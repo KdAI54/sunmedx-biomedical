@@ -10,9 +10,14 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Cloud,
+  Cpu,
+  Database,
   Download,
   Eye,
-  LifeBuoy,
+  Globe,
+  HardDrive,
+  Lock,
   Mail,
   Megaphone,
   Palette,
@@ -23,17 +28,26 @@ import {
   Save,
   Search,
   Send,
+  Server,
   ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
   Users,
+  WifiOff,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { EQUIPMENT_TYPE_PRESETS, INITIAL_CMMS_STATE, SUNMEDX_MODULES } from '../data/seedData';
 import { useCmms } from '../store/useCmmsStore';
-import { ModuleId, StaffTrainingRecord, TrainingCourse, TrainingCourseModule } from '../types/cmms';
+import {
+  CloudArchitectureConfig,
+  ModuleId,
+  StaffTrainingRecord,
+  TrainingCourse,
+  TrainingCourseModule,
+} from '../types/cmms';
 
 interface AiCourseDraft {
   title: string;
@@ -662,121 +676,27 @@ export const StaffTrainingLogView: React.FC = () => {
   );
 };
 
-export const ServiceAssistantView: React.FC = () => {
-  const { state, ppmCompletionRate, overdueCalibrationsCount, fleetMtbfHours } = useCmms();
-  const [query, setQuery] = useState('');
-  const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; text: string }[]>([
-    {
-      role: 'assistant',
-      text: `SunMedX Biomedical Operations Guide ready. Live fleet: ${state.equipments.length} registered equipment, ${ppmCompletionRate}% PPM completion rate, ${overdueCalibrationsCount} overdue calibrations.`,
-    },
-  ]);
-
-  const answerQuery = (q: string) => {
-    const lower = q.toLowerCase();
-    if (lower.includes('retention') || lower.includes('year')) {
-      return 'Record Retention Policy: PPM Logs = 3 years; Calibration Certificates = 3 years + equipment life; Daily Checklists = 3 years; Breakdown Logs = 3 years; Incident Reports = 5 years; Equipment History Card (EHC) = Life of equipment + 3 years.';
-    }
-    if (lower.includes('mtbf') || lower.includes('rca') || lower.includes('breakdown')) {
-      return `Current fleet MTBF: ${fleetMtbfHours > 0 ? `${fleetMtbfHours.toLocaleString()} hours` : 'pending data'}. Repeated failures (>2 occurrences) on any equipment trigger a mandatory Root Cause Analysis (RCA), spares traceability, verification test results, and engineer Employee ID sign-off.`;
-    }
-    if (lower.includes('checklist') || lower.includes('nurse') || lower.includes('rt')) {
-      return 'Daily Pre-Use Checklists are signed by Registered Nurses / Respiratory Therapists / Technicians, countersigned weekly by the Unit/ICU In-charge, and retained for a minimum of 3 years.';
-    }
-    if (lower.includes('ai') || lower.includes('predict')) {
-      return 'Open Intelligence → Predictive Maintenance to run Gemini AI fleet failure forecasting across operating hours, breakdown history, and calibration status.';
-    }
-    return 'SunMedX supports hospital-wide medical electrical safety (IS/IEC 60601-1), equipment-specific standards (e.g., IS/IEC 80601-2-12 for critical care ventilators), CDSCO device tracking, and traceable calibration management.';
-  };
-
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!query.trim()) return;
-    const reply = answerQuery(query);
-    setMessages((m) => [...m, { role: 'user', text: query }, { role: 'assistant', text: reply }]);
-    setQuery('');
-  };
-
-  return (
-    <div className="space-y-8 max-w-4xl">
-      <div>
-        <p className="text-xs text-slate-500">Operational Workflow & Biomedical Fleet Guidance</p>
-        <h2 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">Support AI Assistant</h2>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {[
-          'What are the record retention periods?',
-          'When is formal RCA mandatory for breakdowns?',
-          'Daily pre-use checklist sign-off rules',
-          'How does AI Predictive Maintenance work?',
-        ].map((prompt) => (
-          <button
-            key={prompt}
-            onClick={() => setMessages((m) => [...m, { role: 'user', text: prompt }, { role: 'assistant', text: answerQuery(prompt) }])}
-            className="px-3.5 py-2 text-xs font-medium bg-white border border-slate-200 hover:border-sky-400 rounded-lg text-slate-700 cursor-pointer"
-          >
-            {prompt}
-          </button>
-        ))}
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
-          {messages.map((msg, i) => (
-            <div
-              key={i}
-              className={`p-4 rounded-lg text-xs leading-relaxed ${
-                msg.role === 'user' ? 'bg-sky-50 text-sky-950 ml-8' : 'bg-slate-50 text-slate-800 mr-8'
-              }`}
-            >
-              <div className="font-semibold mb-1">{msg.role === 'user' ? 'You' : 'Biomedical Operations Guide'}</div>
-              <div>{msg.text}</div>
-            </div>
-          ))}
-        </div>
-
-        <form onSubmit={handleSend} className="flex gap-2 pt-3 border-t border-slate-100">
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ask about retention periods, MTBF, RCA, calibration, or daily checklists..."
-            className="flex-1 px-3 py-2.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:border-sky-600"
-          />
-          <button
-            type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0B7CB8] hover:bg-[#09699C] rounded-lg"
-          >
-            <Send className="w-3.5 h-3.5" />
-            Ask
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-};
-
 export const HelpDocsView: React.FC = () => {
-  const { setActiveModule } = useCmms();
-  const [section, setSection] = useState<'overview' | 'modules' | 'roles' | 'support'>('overview');
+  const { state, setActiveModule, overallReadinessPct, cloudStatus } = useCmms();
+  const [section, setSection] = useState<'overview' | 'architecture' | 'modules' | 'roles' | 'support'>('overview');
 
   return (
     <div className="space-y-8 max-w-5xl">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs text-slate-500">
-            SunMedX Biomedical Services User Manual, App Functionality &amp; Support Documentation
+            SunMedX Biomedical Services User Manual, Cloud Architecture &amp; Compliance Documentation
           </p>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 mt-1">Help &amp; Docs</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 no-print">
           <button
             type="button"
-            onClick={() => setActiveModule('servicebot')}
+            onClick={() => setActiveModule('equipmentsop')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <LifeBuoy className="w-3.5 h-3.5 text-[#0B7CB8]" />
-            Open Support AI Assistant
+            <BookOpen className="w-3.5 h-3.5 text-[#0B7CB8]" />
+            Open Equipment SOP Library
           </button>
           <button
             type="button"
@@ -794,6 +714,7 @@ export const HelpDocsView: React.FC = () => {
         onChange={setSection}
         options={[
           { id: 'overview', label: 'Biomedical Overview' },
+          { id: 'architecture', label: 'Cloud Architecture & BME Pain Points' },
           { id: 'modules', label: 'Module User Guide' },
           { id: 'roles', label: 'Roles & Workflows' },
           { id: 'support', label: 'User Support & Help' },
@@ -844,6 +765,280 @@ export const HelpDocsView: React.FC = () => {
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {section === 'architecture' && (
+        <div className="space-y-6 text-xs">
+          {/* Why Cloud Over Browser-Based */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-slate-700 leading-relaxed">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <Cloud className="w-4 h-4 text-[#0B7CB8]" />
+                SunMedX — Cloud Architecture &amp; BME Pain Points
+              </div>
+              <span className="font-mono text-[11px] text-slate-500">
+                Active Stack: {state.cloudConfig.provider.toUpperCase()} · {state.cloudConfig.residencyRegion}
+              </span>
+            </div>
+            <p className="font-medium text-slate-800">
+              Why cloud over browser-based is not a preference — it is a structural consequence of what SunMedX needs
+              to do.
+            </p>
+            <p>
+              A browser-based tool talking to a local hospital LAN server worked in 2005, when IT teams owned the
+              server and data never left the building. However, every capability that makes a clinical-grade CMMS
+              defensible — 24/7 predictive IoT risk scoring, mandatory server-enforced CAPA closure, sandboxed external
+              NABL vendor portals, unified multi-site dashboards, and tamper-evident SHA-256 audit trails — requires
+              persistent server-side compute and a centralized database reachable simultaneously by authorized clinicians,
+              field engineers, and calibration labs.
+            </p>
+          </section>
+
+          {/* Three Real BME Pain Points Solved */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <article className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
+              <div className="flex items-center gap-2 text-slate-900 font-bold">
+                <Cpu className="w-4 h-4 text-[#0B7CB8] shrink-0" />
+                1. Predictive Clinical Safety
+              </div>
+              <p className="text-slate-600 leading-relaxed">
+                <strong>Pain Point:</strong> Reactive 2 AM ventilator failures caused by bearings vibrating abnormally
+                for weeks while calendar-based CMMS tools sit blind between PM dates.
+              </p>
+              <p className="text-slate-700 leading-relaxed">
+                <strong>Cloud Solution:</strong> Persistent edge compute ingests IoT vibration RMS, thermal telemetry,
+                run hours, and failure history into a 0–100 continuous risk score — surfacing deteriorating devices days
+                before clinical alarms trigger.
+              </p>
+            </article>
+
+            <article className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
+              <div className="flex items-center gap-2 text-slate-900 font-bold">
+                <Lock className="w-4 h-4 text-[#0B7CB8] shrink-0" />
+                2. Enforced CAPA Accountability Loop
+              </div>
+              <p className="text-slate-600 leading-relaxed">
+                <strong>Pain Point:</strong> Legacy CMMS tools allow Life Support work orders to close with a one-line
+                note (&ldquo;repaired and tested&rdquo;), creating NABH/JCI findings and repeat failures.
+              </p>
+              <p className="text-slate-700 leading-relaxed">
+                <strong>Cloud Solution:</strong> Server-side work order closure checks block completion on critical
+                devices until a structured 5-Whys RCA, corrective action, and 30-day Effectiveness Verification date are
+                recorded — impossible to bypass from the browser console.
+              </p>
+            </article>
+
+            <article className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
+              <div className="flex items-center gap-2 text-slate-900 font-bold">
+                <ShieldCheck className="w-4 h-4 text-[#0B7CB8] shrink-0" />
+                3. Continuous Survey Readiness
+              </div>
+              <p className="text-slate-600 leading-relaxed">
+                <strong>Pain Point:</strong> Two-week pre-audit scrambles compiling missing calibration stickers,
+                unsigned checklists, and unverified vendor logs.
+              </p>
+              <p className="text-slate-700 leading-relaxed">
+                <strong>Cloud Solution:</strong> Live clause-mapped scoring across NABH 2023, JCI FMS, TJC, IEC 60601-1,
+                and 21 CFR Part 11 (currently <span className="font-mono font-bold text-slate-900">{overallReadinessPct}%</span>)
+                paired with a hash-chained immutable audit ledger and one-click Compliance Binder export.
+              </p>
+            </article>
+          </div>
+
+          {/* Browser-Based vs Cloud-Based Comparison Matrix */}
+          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200">
+              <h3 className="text-sm font-bold text-slate-900">
+                Browser-Based (LAN) vs. Cloud-Based SaaS Architecture
+              </h3>
+              <p className="text-slate-500 mt-0.5">
+                Structural comparison across reliability, tamper-evidence, mobility, and external vendor governance
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="py-3 px-5 font-semibold whitespace-nowrap">Dimension</th>
+                    <th className="py-3 px-5 font-semibold">Browser-Based (LAN)</th>
+                    <th className="py-3 px-5 font-semibold">Cloud-Based SaaS (SunMedX)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {[
+                    [
+                      'Data storage',
+                      'Local server or machine; backup depends on IT',
+                      'Managed cloud database (Firebase Firestore / Cloudflare D1); automated backups, 99.9% uptime SLA',
+                    ],
+                    [
+                      'Multi-site access',
+                      'Each site is a separate database; cross-site reporting is manual',
+                      'All facilities share one live database; unified site-scoped dashboard',
+                    ],
+                    [
+                      'Software updates',
+                      'Manual IT rollout; weeks of change-ticket delays',
+                      'Instant server-side updates; every clinical unit on the latest version',
+                    ],
+                    [
+                      'Audit trail integrity',
+                      'Local records can be altered or deleted by LAN DB admins',
+                      'Server-side, immutable SHA-256 hash chain; tamper-evident for NABH, JCI & FDA 21 CFR Part 11',
+                    ],
+                    [
+                      'Mobile & field access',
+                      'Desktop-bound; technicians carry paper to the ward',
+                      'Mobile-ready PWA; QR Point-of-Work scan & Web Speech voice fault capture at bedside',
+                    ],
+                    [
+                      'Offline resilience',
+                      'Full offline on the hospital LAN only',
+                      'PWA service worker caches active workspace & queues updates in MRI/basement zones until reconnect',
+                    ],
+                    [
+                      'Security & Identity',
+                      'Perimeter-only; stolen laptop = full database exposure',
+                      'Zero Trust (Cloudflare Access + Firebase Auth), encrypted at rest & in transit, instant revocation',
+                    ],
+                    [
+                      'Vendor & lab access',
+                      'No external access; certificates emailed & manually uploaded',
+                      'Sandboxed vendor portal; NABL labs upload certificates directly for BME verification into EHC',
+                    ],
+                    [
+                      'AI & IoT features',
+                      'No persistent compute layer; inference stops when tabs close',
+                      '24/7 continuous sensor pipeline & predictive risk-scoring engine in cloud/edge workers',
+                    ],
+                    [
+                      'Cost model',
+                      'High upfront licence + hidden IT server & maintenance capex',
+                      'Predictable per-user SaaS subscription; zero local server capex',
+                    ],
+                  ].map(([dim, lan, cloud]) => (
+                    <tr key={dim}>
+                      <td className="py-3 px-5 font-semibold text-slate-900 whitespace-nowrap">{dim}</td>
+                      <td className="py-3 px-5 text-slate-500">{lan}</td>
+                      <td className="py-3 px-5 text-slate-800">{cloud}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Three Deployment Modes & DPDP 2023 + PWA */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                Three Deployment Modes &amp; India DPDP Act 2023 Compliance
+              </h3>
+              <span className="font-mono text-[11px] text-[#0B7CB8] font-semibold">
+                Mode Active: {state.cloudConfig.deploymentMode.replace('_', ' ').toUpperCase()}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                <div className="font-bold text-slate-900">Mode 1 — Public SaaS (Multi-Tenant)</div>
+                <p className="text-slate-600 leading-relaxed">
+                  Shared cloud with strict organization isolation, lowest cost, and fastest rollout. Hosted in{' '}
+                  <strong>India (Mumbai / Pune)</strong> regions to satisfy <strong>DPDP Act 2023</strong> residency
+                  alongside HIPAA, ISO 27001, and SOC 2 alignment.
+                </p>
+              </div>
+              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                <div className="font-bold text-slate-900">Mode 2 — Private Cloud (Single-Tenant)</div>
+                <p className="text-slate-600 leading-relaxed">
+                  Dedicated deployment inside the hospital group&apos;s own AWS, Azure,{' '}
+                  <strong>NIC Cloud, or Meghraj</strong> boundary. SunMedX manages the application layer while data
+                  never crosses institutional cloud boundaries.
+                </p>
+              </div>
+              <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                <div className="font-bold text-slate-900">Mode 3 — On-Premises (Containerized)</div>
+                <p className="text-slate-600 leading-relaxed">
+                  Packaged as Docker/Kubernetes containers on hospital physical data centres with zero external network
+                  dependency — ideal for defence, military, and government medical facilities.
+                </p>
+              </div>
+            </div>
+            <div className="p-4 rounded-lg bg-sky-50/70 border border-sky-200 text-slate-700 leading-relaxed flex items-start gap-3">
+              <WifiOff className="w-4 h-4 text-[#0B7CB8] shrink-0 mt-0.5" />
+              <div>
+                <strong>Offline Resilience Across All Three Modes:</strong> The PWA service worker caches static
+                clinical screens and queues checklists, IoT telemetry, and CAPA closures inside RF-shielded MRI bays
+                or basements — automatically flushing changes on reconnect. Configure your active database provider (
+                <strong>Firebase Firestore</strong> or <strong>Cloudflare D1/KV/R2</strong>) and Zero Trust settings in{' '}
+                <button
+                  type="button"
+                  onClick={() => setActiveModule('settings')}
+                  className="font-semibold text-[#0B7CB8] underline cursor-pointer"
+                >
+                  Settings → Cloud DB &amp; Zero Trust
+                </button>
+                .
+                {cloudStatus && (
+                  <span className="block mt-1 font-mono text-[11px] text-slate-500">
+                    Runtime: {cloudStatus.runtime} · Firebase: {cloudStatus.firebaseConfigured ? 'Ready' : 'Pending'} ·
+                    CF D1/KV/R2: {cloudStatus.cloudflareD1Configured ? 'D1' : 'API'}/
+                    {cloudStatus.cloudflareKvConfigured ? 'KV' : '-'}/{cloudStatus.cloudflareR2Configured ? 'R2' : '-'}
+                  </span>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Live Verification & Deployment Readiness Checklist */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">
+                Verification &amp; Deployment Readiness Checklist
+              </h3>
+              <span className="font-mono text-[11px] text-slate-500">Live Telemetry</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                {
+                  label: 'Primary Database & Auth',
+                  ok: Boolean(cloudStatus?.firebaseConfigured || cloudStatus?.cloudflareD1Configured),
+                  detail:
+                    state.cloudConfig.provider === 'firebase'
+                      ? `Firebase Firestore (${cloudStatus?.firebaseConfigured ? 'Ready' : 'Configured'})`
+                      : `Cloudflare D1 (${cloudStatus?.cloudflareD1Configured ? 'Bound' : 'API Mode'})`,
+                },
+                {
+                  label: 'Zero Trust Identity',
+                  ok: true,
+                  detail: cloudStatus?.cloudflareAccessConfigured
+                    ? 'CF Access JWKS + Firebase RS256 Active'
+                    : 'Firebase RS256 + Session Fallback Active',
+                },
+                {
+                  label: 'DPDP 2023 Residency',
+                  ok: Boolean(state.cloudConfig.dpdpActCompliant),
+                  detail: `${state.cloudConfig.residencyRegion} · ${state.cloudConfig.deploymentMode.replace('_', ' ')}`,
+                },
+                {
+                  label: 'PWA Offline Queue',
+                  ok: state.offlineQueue.length === 0,
+                  detail:
+                    state.offlineQueue.length === 0
+                      ? 'Synced · 0 pending mutations'
+                      : `${state.offlineQueue.length} offline mutation(s) queued`,
+                },
+              ].map((chk) => (
+                <div key={chk.label} className="p-3.5 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900">{chk.label}</span>
+                    <CheckCircle2 className={`w-4 h-4 shrink-0 ${chk.ok ? 'text-emerald-600' : 'text-amber-600'}`} />
+                  </div>
+                  <div className="text-[11px] text-slate-600 font-mono">{chk.detail}</div>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       )}
 
@@ -973,9 +1168,8 @@ export const HelpDocsView: React.FC = () => {
             <h3 className="text-sm font-bold text-slate-900">User Support &amp; Operational Help</h3>
             <ul className="space-y-2.5 text-slate-700 leading-relaxed">
               <li>
-                <strong>Instant Policy &amp; Workflow Help:</strong> Use the <strong>Support AI Assistant</strong> in
-                the Support menu for immediate answers on record retention periods, RCA thresholds, and pre-use sign-off
-                rules.
+                <strong>Bedside Operating Protocols:</strong> Open the <strong>Equipment SOP Library</strong> in Records
+                for version-controlled pre-use checklists, alarm escalation actions, and IS/IEC sanitization steps.
               </li>
               <li>
                 <strong>Urgent Equipment Downtime:</strong> Log critical faults immediately in{' '}
@@ -1177,21 +1371,58 @@ export const SettingsRbacView: React.FC = () => {
     state,
     authToken,
     currentUser,
+    firebaseConnected,
+    firebaseUserEmail,
+    cloudStatus,
+    refreshCloudStatus,
     setHospitalName,
     toggleRoleModule,
     updateBrevoConfig,
     updateBrandConfig,
+    updateCloudConfig,
+    syncWorkspaceToCloud,
+    pullWorkspaceFromCloud,
+    flushOfflineQueue,
     addMarketingContact,
     removeMarketingContact,
     toggleContactSubscribed,
     addEmailCampaign,
     exportJsonBackup,
     importJsonBackup,
+    loadDemoData,
     clearAllData,
   } = useCmms();
 
-  const [settingsTab, setSettingsTab] = useState<'brand' | 'brevo' | 'rbac'>('brand');
+  const [settingsTab, setSettingsTab] = useState<'cloud' | 'brand' | 'brevo' | 'rbac'>('cloud');
   const [importStatus, setImportStatus] = useState<string>('');
+  const [cloudActionMsg, setCloudActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
+
+  const handleCloudSync = async () => {
+    setCloudBusy(true);
+    setCloudActionMsg(null);
+    const res = await syncWorkspaceToCloud();
+    setCloudActionMsg({ ok: res.ok, text: res.message });
+    setCloudBusy(false);
+  };
+
+  const handleCloudPull = async () => {
+    setCloudBusy(true);
+    setCloudActionMsg(null);
+    const res = await pullWorkspaceFromCloud();
+    setCloudActionMsg({ ok: res.ok, text: res.message });
+    setCloudBusy(false);
+  };
+
+  const handleFlushQueue = async () => {
+    setCloudBusy(true);
+    const res = await flushOfflineQueue();
+    setCloudActionMsg({
+      ok: true,
+      text: `Offline queue flushed: ${res.synced} synced, ${res.remaining} remaining.`,
+    });
+    setCloudBusy(false);
+  };
 
   // 1. Brand Setup Wizard state (grounded in Brand Brief like screenshot)
   const [brandStep, setBrandStep] = useState<1 | 2 | 3>(1);
@@ -1643,12 +1874,288 @@ export const SettingsRbacView: React.FC = () => {
           value={settingsTab}
           onChange={setSettingsTab}
           options={[
+            { id: 'cloud', label: 'Cloud DB & Zero Trust', icon: <Cloud className="w-3.5 h-3.5" /> },
             { id: 'brand', label: 'Brand Setup Wizard', icon: <Palette className="w-3.5 h-3.5" /> },
             { id: 'brevo', label: 'Email Marketing & Brevo', icon: <Megaphone className="w-3.5 h-3.5" /> },
             { id: 'rbac', label: 'Access Control & Backup', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
           ]}
         />
       </div>
+
+      {/* TAB 0: CLOUD DATABASE & ZERO TRUST SWITCHER */}
+      {settingsTab === 'cloud' && (
+        <div className="space-y-6 text-xs">
+          <div className="bg-white/80 backdrop-blur-xl border border-white/90 rounded-2xl p-6 lg:p-8 shadow-xs space-y-6">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/80 pb-5">
+              <div className="space-y-1 max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-display text-xl font-bold text-slate-900">
+                    Cloud Database, Storage &amp; Zero Trust Architecture
+                  </h3>
+                </div>
+                <p className="text-slate-600">
+                  Switch live workspace persistence between provisioned <strong>Firebase Firestore + Auth</strong>,{' '}
+                  <strong>Cloudflare Edge (D1 SQLite + KV + R2)</strong>, or <strong>Local Browser</strong> fallback
+                  across all three deployment modes.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <PWAInstallButton />
+                <button
+                  type="button"
+                  onClick={() => refreshCloudStatus()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Refresh Bindings
+                </button>
+              </div>
+            </div>
+
+            {cloudActionMsg && (
+              <div
+                className={`p-3 rounded-lg border font-medium flex items-center gap-2 ${
+                  cloudActionMsg.ok
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                {cloudActionMsg.ok ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{cloudActionMsg.text}</span>
+              </div>
+            )}
+
+            {/* Provider Selector Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {(
+                [
+                  {
+                    id: 'firebase' as const,
+                    title: 'Firebase Firestore & Auth',
+                    badge: 'Provisioned Default',
+                    icon: <Database className="w-4 h-4 text-[#0B7CB8]" />,
+                    desc: 'Cloud Firestore multi-tenant persistence with Google Zero Trust Sign-In and immutable audit log writes.',
+                  },
+                  {
+                    id: 'cloudflare' as const,
+                    title: 'Cloudflare D1 + KV + R2',
+                    badge: 'Edge SQLite Stack',
+                    icon: <Server className="w-4 h-4 text-[#0B7CB8]" />,
+                    desc: 'Edge Worker API backed by Cloudflare D1 relational SQLite, KV risk cache, R2 calibration bucket, and Cloudflare Access.',
+                  },
+                  {
+                    id: 'local' as const,
+                    title: 'Local Browser Fallback',
+                    badge: 'Single-Device Cache',
+                    icon: <HardDrive className="w-4 h-4 text-slate-600" />,
+                    desc: 'Operates strictly from browser localStorage when testing offline without remote cloud database writes.',
+                  },
+                ] as const
+              ).map((opt) => {
+                const selected = state.cloudConfig.provider === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateCloudConfig({ provider: opt.id })}
+                    className={`text-left p-4 rounded-xl border transition-all cursor-pointer ${
+                      selected
+                        ? 'bg-sky-50/85 border-[#0B7CB8] ring-1 ring-[#0B7CB8]'
+                        : 'bg-white/75 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 font-bold text-sm text-slate-900">
+                        {opt.icon}
+                        {opt.title}
+                      </span>
+                      {selected && <CheckCircle2 className="w-4 h-4 text-[#0B7CB8] shrink-0" />}
+                    </div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-slate-500 mt-1">
+                      {opt.badge}
+                    </div>
+                    <p className="text-slate-600 mt-2 leading-relaxed">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Deployment Mode & DPDP 2023 Residency */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 p-5 rounded-xl bg-slate-50/85 border border-slate-200/80">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Deployment Mode</label>
+                <select
+                  value={state.cloudConfig.deploymentMode}
+                  onChange={(e) =>
+                    updateCloudConfig({
+                      deploymentMode: e.target.value as CloudArchitectureConfig['deploymentMode'],
+                    })
+                  }
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-medium text-slate-900"
+                >
+                  <option value="public_saas">Mode 1 — Public SaaS (Multi-tenant)</option>
+                  <option value="private_cloud">Mode 2 — Private Cloud (Single-tenant)</option>
+                  <option value="on_premises">Mode 3 — On-Premises (Containerized)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Zero Trust Policy</label>
+                <select
+                  value={state.cloudConfig.zeroTrustMode}
+                  onChange={(e) =>
+                    updateCloudConfig({
+                      zeroTrustMode: e.target.value as CloudArchitectureConfig['zeroTrustMode'],
+                    })
+                  }
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-medium text-slate-900"
+                >
+                  <option value="dual">Dual Zero Trust (CF Access + Firebase Auth)</option>
+                  <option value="firebase">Firebase Google Auth Only</option>
+                  <option value="cloudflare_access">Cloudflare Access JWT Only</option>
+                  <option value="staff_session">Staff Session + Edge Token</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Organization Tenant ID</label>
+                <input
+                  value={state.cloudConfig.orgId}
+                  onChange={(e) => updateCloudConfig({ orgId: e.target.value })}
+                  placeholder="sunmedx-default-org"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Data Residency Region</label>
+                <select
+                  value={state.cloudConfig.residencyRegion}
+                  onChange={(e) => updateCloudConfig({ residencyRegion: e.target.value })}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg font-medium text-slate-900"
+                >
+                  <option value="India — Mumbai / Pune (DPDP Act 2023)">India — Mumbai / Pune (DPDP Act 2023)</option>
+                  <option value="India — NIC Cloud / Meghraj Sovereign">India — NIC Cloud / Meghraj Sovereign</option>
+                  <option value="Hospital On-Premises Data Centre">Hospital On-Premises Data Centre</option>
+                </select>
+              </div>
+
+              <div className="md:col-span-2 lg:col-span-4 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/70">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={state.cloudConfig.dpdpActCompliant}
+                    onChange={(e) => updateCloudConfig({ dpdpActCompliant: e.target.checked })}
+                  />
+                  <span>
+                    Enforce <strong>India DPDP Act 2023</strong> domestic residency &amp; tenant isolation metadata
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={cloudBusy}
+                    onClick={handleCloudSync}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0B7CB8] hover:bg-[#09699C] disabled:opacity-60 text-white font-semibold rounded-lg whitespace-nowrap cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Push Snapshot to Cloud
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cloudBusy}
+                    onClick={handleCloudPull}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-60 text-slate-800 font-semibold rounded-lg whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Restore from Cloud
+                  </button>
+                  {state.offlineQueue.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={cloudBusy}
+                      onClick={handleFlushQueue}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg whitespace-nowrap cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Flush Offline Queue ({state.offlineQueue.length})
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Live Binding & Zero Trust Telemetry */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Firebase Firestore</div>
+                <div className="font-semibold text-slate-900">
+                  {firebaseConnected ? 'Connected' : 'Pending Auth / Offline'}
+                </div>
+                <div className="text-slate-500 font-mono truncate">
+                  {firebaseUserEmail || 'Sign in with Google for Firestore write access'}
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Cloudflare D1 / KV / R2</div>
+                <div className="font-semibold text-slate-900 font-mono">
+                  D1:{cloudStatus?.cloudflareD1Configured ? 'ON' : 'BIND'} · KV:
+                  {cloudStatus?.cloudflareKvConfigured ? 'ON' : 'BIND'} · R2:
+                  {cloudStatus?.cloudflareR2Configured ? 'ON' : 'BIND'}
+                </div>
+                <div className="text-slate-500">
+                  Bindings: <code className="font-mono">DB</code>, <code className="font-mono">RISK_KV</code>,{' '}
+                  <code className="font-mono">DOCS_R2</code>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Zero Trust Edge Header</div>
+                <div className="font-semibold text-slate-900">
+                  {cloudStatus?.cfAccessHeaderDetected
+                    ? 'Cloudflare Access Verified'
+                    : currentUser?.authProvider === 'firebase'
+                      ? 'Firebase Google Zero Trust'
+                      : 'Staff Session Active'}
+                </div>
+                <div className="text-slate-500 font-mono truncate">
+                  {cloudStatus?.cfAccessEmail || currentUser?.email || 'No active SSO header'}
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Last Cloud Sync &amp; PWA</div>
+                <div className="font-semibold text-slate-900 font-mono">
+                  {state.cloudConfig.lastCloudSyncAt
+                    ? state.cloudConfig.lastCloudSyncAt.slice(0, 19).replace('T', ' ')
+                    : 'Not synced yet'}
+                </div>
+                <div className="text-slate-500">
+                  Offline queue: <strong className="font-mono">{state.offlineQueue.length}</strong> pending item(s)
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 leading-relaxed flex items-start gap-3">
+              <Globe className="w-4 h-4 text-[#0B7CB8] shrink-0 mt-0.5" />
+              <div>
+                <strong>Server-Side Binding Reference:</strong> Cloudflare D1 (<code className="font-mono">DB</code>),
+                KV (<code className="font-mono">RISK_KV</code>), R2 (<code className="font-mono">DOCS_R2</code>), and
+                Zero Trust audience secrets (<code className="font-mono">CLOUDFLARE_ACCESS_TEAM_DOMAIN</code>,{' '}
+                <code className="font-mono">CLOUDFLARE_ACCESS_AUD</code>) are configured exclusively in{' '}
+                <code className="font-mono">wrangler.jsonc</code> and server environment Secrets — credentials are never
+                stored or requested in browser settings.
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* TAB 1: WHITE-LABEL BRAND SETUP WIZARD (Grounded Brand Brief like reference) */}
       {settingsTab === 'brand' && (
@@ -2895,6 +3402,18 @@ export const SettingsRbacView: React.FC = () => {
                   <input type="file" accept="application/json" onChange={handleFileUpload} className="hidden" />
                 </label>
                 <button
+                  type="button"
+                  onClick={() => {
+                    loadDemoData();
+                    setImportStatus('Loaded complete sample hospital dataset across all biomedical modules.');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  Load Demo Data
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     clearAllData();
                     setImportStatus('All records cleared.');

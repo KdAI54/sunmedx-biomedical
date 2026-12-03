@@ -1,18 +1,18 @@
-import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, Plus, ShieldCheck, Zap } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Download, Plus, Printer, ShieldCheck, Zap } from 'lucide-react';
 import { SegmentedTabs } from '../components/SegmentedTabs';
 import { useCmms } from '../store/useCmmsStore';
 import { SafetyCertificate } from '../types/cmms';
 
 export const SafetyMeasuresView: React.FC = () => {
-  const { state, addSafetyCertificate, updateEquipmentStatus, openEhcModal } = useCmms();
+  const { state, focusedEquipmentId, addSafetyCertificate, updateEquipmentStatus, openEhcModal } = useCmms();
   const [showAdd, setShowAdd] = useState(false);
   const [filter, setFilter] = useState<'All' | 'Electrical' | 'Pass' | 'Fail'>('All');
 
   const activeEquipments = state.equipments.filter((e) => e.status !== 'Condemned');
 
   const [form, setForm] = useState({
-    equipmentId: activeEquipments[0]?.id ?? '',
+    equipmentId: focusedEquipmentId || activeEquipments[0]?.id || '',
     safetyType: 'Electrical Safety (IS/IEC 60601-1)' as SafetyCertificate['safetyType'],
     earthResistanceOhm: 0.08,
     enclosureLeakageUa: 42,
@@ -22,6 +22,12 @@ export const SafetyMeasuresView: React.FC = () => {
     result: 'Pass' as SafetyCertificate['result'],
     notes: '',
   });
+
+  useEffect(() => {
+    if (focusedEquipmentId && activeEquipments.some((eq) => eq.id === focusedEquipmentId)) {
+      setForm((prev) => ({ ...prev, equipmentId: focusedEquipmentId }));
+    }
+  }, [focusedEquipmentId, activeEquipments.length]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,16 +144,26 @@ export const SafetyMeasuresView: React.FC = () => {
             Safety Measures
           </h2>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 no-print">
           {totalCerts > 0 && (
-            <button
-              type="button"
-              onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Export Certificates CSV
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={exportCsv}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export Certificates CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print Safety Log
+              </button>
+            </>
           )}
           <button
             type="button"
